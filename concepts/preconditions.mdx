@@ -1,0 +1,413 @@
+---
+title: "Preconditions"
+description: "Preconditions are conditions that must be true before Liquibase applies a changelog or changeset. They let you guard migrations against unexpected database states."
+---
+
+A **precondition** is a check that Liquibase evaluates before running a changelog or a changeset. If the check fails, Liquibase can halt, warn, skip, or mark the changeset as run — depending on how you configure the failure behaviour.
+
+Preconditions can be placed at two levels:
+
+- **Changelog level** — evaluated once before any changesets run. Defined directly under `<databaseChangeLog>`.
+- **Changeset level** — evaluated immediately before that specific changeset runs. Defined inside `<changeSet>`.
+
+## Basic structure
+
+```xml
+<databaseChangeLog ...>
+
+    <!-- Changelog-level precondition -->
+    <preConditions onFail="HALT" onError="HALT">
+        <dbms type="postgresql"/>
+        <runningAs username="deploy_user"/>
+    </preConditions>
+
+    <changeSet id="1" author="alice">
+
+        <!-- Changeset-level precondition -->
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="users"/>
+            </not>
+        </preConditions>
+
+        <createTable tableName="users">
+            <column name="id" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+        </createTable>
+
+    </changeSet>
+
+</databaseChangeLog>
+```
+
+## Failure and error behaviour
+
+The `<preConditions>` container accepts four attributes that control what happens when a check does not pass.
+
+### `onFail` — the precondition check returned false
+
+| Value | Behaviour |
+|---|---|
+| `HALT` | Stop the entire migration immediately. **(default)** |
+| `CONTINUE` | Skip this changeset (or changelog) and continue with the next one. |
+| `MARK_RAN` | Record the changeset as `MARK_RAN` in DATABASECHANGELOG and continue. |
+| `WARN` | Log a warning and continue as if the precondition passed. |
+
+### `onError` — an exception was thrown while evaluating the precondition
+
+| Value | Behaviour |
+|---|---|
+| `HALT` | Stop the entire migration immediately. **(default)** |
+| `CONTINUE` | Skip this changeset (or changelog) and continue with the next one. |
+| `MARK_RAN` | Record the changeset as `MARK_RAN` in DATABASECHANGELOG and continue. |
+| `WARN` | Log a warning and continue as if the precondition passed. |
+
+### Custom failure messages
+
+```xml
+<preConditions onFail="HALT"
+               onFailMessage="The 'payments' schema must exist before running this migration."
+               onError="WARN"
+               onErrorMessage="Could not verify schema existence; proceeding with caution.">
+    <tableExists schemaName="payments" tableName="transactions"/>
+</preConditions>
+```
+
+### `onSqlOutput` — behaviour when generating SQL without executing
+
+| Value | Behaviour |
+|---|---|
+| `IGNORE` | Treat all preconditions as passing. **(default)** |
+| `TEST` | Evaluate preconditions normally. |
+| `FAIL` | Throw an error if any precondition exists. |
+
+## Logical operators
+
+Preconditions can be composed using `<and>`, `<or>`, and `<not>` containers. By default, multiple preconditions inside a `<preConditions>` block are ANDed together.
+
+```xml
+<preConditions>
+    <!-- Both must be true -->
+    <and>
+        <tableExists tableName="users"/>
+        <columnExists tableName="users" columnName="email"/>
+    </and>
+</preConditions>
+
+<preConditions>
+    <!-- Either must be true -->
+    <or>
+        <dbms type="postgresql"/>
+        <dbms type="mysql"/>
+    </or>
+</preConditions>
+
+<preConditions>
+    <!-- Must NOT be true -->
+    <not>
+        <tableExists tableName="legacy_users"/>
+    </not>
+</preConditions>
+```
+
+## Built-in preconditions
+
+<AccordionGroup>
+
+  <Accordion title="Schema object existence checks">
+    These preconditions check whether specific objects exist in the database schema. All accept `catalogName` and `schemaName` as optional attributes to narrow the search.
+
+    ### `tableExists`
+
+    Passes if the specified table exists.
+
+    ```xml
+    <tableExists catalogName="mydb" schemaName="public" tableName="orders"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table to check. |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+
+    ---
+
+    ### `columnExists`
+
+    Passes if the specified column exists in the given table.
+
+    ```xml
+    <columnExists schemaName="public" tableName="users" columnName="email"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Table that should contain the column. |
+    | `columnName` | Yes | Name of the column to check. |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+
+    ---
+
+    ### `indexExists`
+
+    Passes if the specified index exists.
+
+    ```xml
+    <indexExists schemaName="public" tableName="orders" indexName="idx_orders_status"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `indexName` | Yes | Name of the index. |
+    | `tableName` | No | Table the index is on (recommended for disambiguation). |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+
+    ---
+
+    ### `viewExists`
+
+    Passes if the specified view exists.
+
+    ```xml
+    <viewExists schemaName="reporting" viewName="v_monthly_sales"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `viewName` | Yes | Name of the view. |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+
+    ---
+
+    ### `sequenceExists`
+
+    Passes if the specified sequence exists.
+
+    ```xml
+    <sequenceExists schemaName="public" sequenceName="order_id_seq"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `sequenceName` | Yes | Name of the sequence. |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+  </Accordion>
+
+  <Accordion title="Constraint existence checks">
+    ### `primaryKeyExists`
+
+    Passes if the specified primary key constraint exists on a table.
+
+    ```xml
+    <primaryKeyExists schemaName="public" tableName="users" primaryKeyName="pk_users"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Table that should have the primary key. |
+    | `primaryKeyName` | No | Name of the constraint (if omitted, any PK on the table matches). |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+
+    ---
+
+    ### `foreignKeyExists`
+
+    Passes if the specified foreign key constraint exists.
+
+    ```xml
+    <foreignKeyExists schemaName="public"
+                      foreignKeyTableName="orders"
+                      foreignKeyName="fk_orders_users"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `foreignKeyName` | Yes | Name of the foreign key constraint. |
+    | `foreignKeyTableName` | No | Table that holds the foreign key. |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+
+    ---
+
+    ### `uniqueConstraintExists`
+
+    Passes if the specified unique constraint exists on a table.
+
+    ```xml
+    <uniqueConstraintExists schemaName="public"
+                            tableName="users"
+                            columnNames="email"
+                            constraintName="uq_users_email"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Table that should have the constraint. |
+    | `constraintName` | No | Name of the unique constraint. |
+    | `columnNames` | No | Comma-separated column list the constraint covers. |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+  </Accordion>
+
+  <Accordion title="Data and row checks">
+    ### `rowCount`
+
+    Passes if the table contains exactly the expected number of rows.
+
+    ```xml
+    <rowCount schemaName="public" tableName="config" expectedRows="10"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Table to count rows in. |
+    | `expectedRows` | Yes | Exact number of rows expected. |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+
+    ---
+
+    ### `tableIsEmpty`
+
+    Passes if the table contains zero rows.
+
+    ```xml
+    <tableIsEmpty schemaName="public" tableName="migration_staging"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Table to check. |
+    | `schemaName` | No | Schema to search in. |
+    | `catalogName` | No | Catalog to search in. |
+
+    ---
+
+    ### `sqlCheck`
+
+    Executes a SQL query and passes if the single returned value equals `expectedResult`. The query must return exactly one row and one column.
+
+    ```xml
+    <sqlCheck expectedResult="1">
+        SELECT COUNT(*) FROM information_schema.tables
+        WHERE table_name = 'feature_flags'
+        AND table_schema = 'public'
+    </sqlCheck>
+    ```
+
+    ```xml
+    <!-- Check that an application version matches -->
+    <sqlCheck expectedResult="v3.0">
+        SELECT value FROM app_config WHERE key = 'schema_version'
+    </sqlCheck>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `expectedResult` | Yes | The string the query result must equal. |
+    | _(body)_ | Yes | The SQL query to execute. Trailing semicolons are stripped automatically. |
+  </Accordion>
+
+  <Accordion title="Environment and session checks">
+    ### `dbms`
+
+    Passes if the connected database matches the specified type. Supports comma-separated values and negation with `!`.
+
+    ```xml
+    <!-- Must be PostgreSQL -->
+    <dbms type="postgresql"/>
+
+    <!-- Must be MySQL or MariaDB -->
+    <dbms type="mysql,mariadb"/>
+
+    <!-- Must NOT be Oracle -->
+    <dbms type="!oracle"/>
+    ```
+
+    Valid type values include: `postgresql`, `mysql`, `mariadb`, `oracle`, `mssql`, `db2`, `h2`, `hsqldb`, `sqlite`, `sybase`, `derby`, `firebird`.
+
+    ---
+
+    ### `runningAs`
+
+    Passes if the current database session user matches the specified username. Comparison is case-insensitive and strips the host part of `user@host` formats.
+
+    ```xml
+    <runningAs username="deploy_user"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `username` | Yes | Expected database username. |
+  </Accordion>
+
+  <Accordion title="Changelog state checks">
+    ### `changeSetExecuted`
+
+    Passes if the referenced changeset has already been applied (i.e., its `EXECTYPE` in DATABASECHANGELOG has `ran = true` — `EXECUTED`, `RERAN`, or `MARK_RAN`).
+
+    ```xml
+    <changeSetExecuted id="1"
+                       author="alice"
+                       changeLogFile="db/changelog/changes/001-init.xml"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `id` | Yes | The `id` of the changeset to check. |
+    | `author` | Yes | The `author` of the changeset to check. |
+    | `changeLogFile` | No | The changelog file path. Defaults to the current changelog's logical path. |
+
+    ---
+
+    ### `changeLogPropertyDefined`
+
+    Passes if a changelog property (parameter) with the given name has been defined, optionally requiring it to equal a specific value.
+
+    ```xml
+    <!-- Property must exist -->
+    <changeLogPropertyDefined property="schema.name"/>
+
+    <!-- Property must exist and equal "production" -->
+    <changeLogPropertyDefined property="environment" value="production"/>
+    ```
+
+    | Attribute | Required | Description |
+    |---|---|---|
+    | `property` | Yes | Name of the changelog property to check. |
+    | `value` | No | If provided, the property must equal this value. |
+  </Accordion>
+
+</AccordionGroup>
+
+## Complete example
+
+The following example shows a changeset that guards itself against being applied twice, requires PostgreSQL, and continues gracefully if the precondition errors:
+
+```xml
+<changeSet id="20240315-add-payment-columns" author="carol">
+    <preConditions onFail="MARK_RAN"
+                   onError="CONTINUE"
+                   onFailMessage="Payment columns already exist — skipping.">
+        <and>
+            <dbms type="postgresql"/>
+            <tableExists tableName="orders"/>
+            <not>
+                <columnExists tableName="orders" columnName="payment_method"/>
+            </not>
+        </and>
+    </preConditions>
+
+    <addColumn tableName="orders">
+        <column name="payment_method" type="VARCHAR(50)"/>
+        <column name="payment_ref"    type="VARCHAR(100)"/>
+    </addColumn>
+</changeSet>
+```

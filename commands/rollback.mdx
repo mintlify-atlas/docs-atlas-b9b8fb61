@@ -1,0 +1,263 @@
+---
+title: "Rollback commands"
+description: "Revert deployed changesets by tag, count, or date. Covers rollback, rollbackCount, rollbackToDate, their SQL preview variants, and futureRollbackSql commands."
+---
+
+Rollback commands revert previously deployed changesets. Liquibase generates rollback SQL automatically for many built-in change types (such as `createTable`, `addColumn`). For change types that cannot be automatically reversed, you must supply an explicit `<rollback>` block in the changeset.
+
+## How rollback SQL is determined
+
+When Liquibase rolls back a changeset, it follows this order:
+
+1. **Explicit `<rollback>` block** — if the changeset defines a `<rollback>` element, that SQL is used.
+2. **Auto-generated rollback** — built-in change types like `createTable` and `addColumn` produce inverse SQL automatically (`DROP TABLE`, `DROP COLUMN`).
+3. **No rollback available** — change types like `sql`, `executeCommand`, or `insert` cannot be auto-reversed. Liquibase raises an error unless `failOnError="false"` is set.
+
+**Example: explicit rollback block**
+
+```xml
+<changeSet id="4" author="alice">
+    <sql>UPDATE accounts SET status = 'active' WHERE id = 1</sql>
+    <rollback>
+        UPDATE accounts SET status = 'inactive' WHERE id = 1
+    </rollback>
+</changeSet>
+```
+
+<Warning>
+  Changesets that use raw `<sql>`, stored procedures, data manipulation, or custom scripts cannot be automatically reversed. You must define an explicit `<rollback>` block for each of these, or the rollback command will fail. Use `futureRollbackSql` or `updateTestingRollback` before deploying to production to verify that all rollback paths exist.
+</Warning>
+
+## Common parameters
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the root changelog file.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL for the target database.
+</ParamField>
+
+<ParamField path="--username" type="string">
+  Database username.
+</ParamField>
+
+<ParamField path="--password" type="string">
+  Database password.
+</ParamField>
+
+<ParamField path="--rollback-script" type="string">
+  Path to a SQL script to run instead of automatically derived rollback SQL. The script is run as-is against the database.
+</ParamField>
+
+---
+
+## rollback
+
+Reverts all changesets that were deployed after the specified tag was applied. The tag itself is not rolled back.
+
+**Command name (source):** `RollbackCommandStep.COMMAND_NAME = {"rollback"}`
+
+<ParamField path="--tag" type="string" required>
+  The tag to roll back to. Liquibase reverts all changesets deployed after this tag was stamped.
+</ParamField>
+
+<ParamField path="--tag-version" type="string" default="OLDEST">
+  When the same tag exists multiple times in the changelog history, specifies which occurrence to use. Accepts `OLDEST` or `NEWEST`.
+</ParamField>
+
+```bash
+liquibase rollback \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --tag=v1.5.0
+```
+
+**Sample output:**
+
+```text
+Rolling Back Changeset: changelog.xml::12::bob
+Rolling Back Changeset: changelog.xml::11::alice
+Rollback command completed successfully.
+```
+
+---
+
+## rollbackCount
+
+Reverts exactly `N` changesets in reverse deployment order, starting from the most recently applied changeset.
+
+**Command name (source):** `RollbackCountCommandStep.COMMAND_NAME = {"rollbackCount"}`
+
+<ParamField path="--count" type="integer" required>
+  The number of changesets to roll back.
+</ParamField>
+
+```bash
+liquibase rollbackCount \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --count=3
+```
+
+**Sample output:**
+
+```text
+Rolling Back Changeset: changelog.xml::15::carol
+Rolling Back Changeset: changelog.xml::14::carol
+Rolling Back Changeset: changelog.xml::13::bob
+Rollback command completed successfully.
+```
+
+---
+
+## rollbackToDate
+
+Reverts all changesets that were deployed after the specified date and time.
+
+**Command name (source):** `RollbackToDateCommandStep.COMMAND_NAME = {"rollbackToDate"}`
+
+<ParamField path="--date" type="string" required>
+  The date/time to roll back to. Accepted formats: `yyyy-MM-dd`, `yyyy-MM-dd HH:mm:ss`, or `yyyy-MM-dd'T'HH:mm:ss`.
+</ParamField>
+
+```bash
+liquibase rollbackToDate \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --date="2026-03-01 09:00:00"
+```
+
+---
+
+## rollbackSql
+
+Generates the SQL that `rollback` would execute, without applying it. Use this to review rollback changes before running them.
+
+**Command name (source):** `RollbackSqlCommandStep.COMMAND_NAME = {"rollbackSql"}`
+
+<ParamField path="--tag" type="string" required>
+  Tag to preview rollback SQL for.
+</ParamField>
+
+```bash
+liquibase rollbackSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --tag=v1.5.0 \
+  --output-file=rollback.sql
+```
+
+**Sample output:**
+
+```sql
+-- *********************************************************************
+-- Rollback to 'v1.5.0' Script
+-- *********************************************************************
+
+-- Rolling Back ChangeSet: changelog.xml::12::bob
+DROP TABLE orders;
+
+DELETE FROM databasechangelog WHERE ID='12' AND AUTHOR='bob' AND FILENAME='changelog.xml';
+```
+
+---
+
+## rollbackCountSql
+
+Generates the SQL that `rollbackCount` would execute for `N` changesets, without applying changes.
+
+**Command name (source):** `RollbackCountSqlCommandStep.COMMAND_NAME = {"rollbackCountSql"}`
+
+<ParamField path="--count" type="integer" required>
+  The number of changesets to generate rollback SQL for.
+</ParamField>
+
+```bash
+liquibase rollbackCountSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --count=2 \
+  --output-file=rollback-count.sql
+```
+
+---
+
+## rollbackToDateSql
+
+Generates the SQL that `rollbackToDate` would execute, without applying changes.
+
+**Command name (source):** `RollbackToDateSqlCommandStep.COMMAND_NAME = {"rollbackToDateSql"}`
+
+<ParamField path="--date" type="string" required>
+  The date to generate rollback SQL for. Same format as `rollbackToDate`.
+</ParamField>
+
+```bash
+liquibase rollbackToDateSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --date="2026-03-01 09:00:00" \
+  --output-file=rollback-date.sql
+```
+
+---
+
+## futureRollbackSql
+
+Generates rollback SQL for all changesets in the changelog that have **not yet been deployed**. This lets you verify that pending changesets can be reversed before applying them.
+
+**Command name (source):** `FutureRollbackSqlCommandStep.COMMAND_NAME = {"futureRollbackSql"}`
+
+<ParamField path="--output-default-schema" type="boolean" default="true">
+  Fully qualifies object names in the default schema when `true`.
+</ParamField>
+
+<ParamField path="--output-default-catalog" type="boolean" default="true">
+  Fully qualifies object names in the default catalog when `true`.
+</ParamField>
+
+```bash
+liquibase futureRollbackSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --output-file=future-rollback.sql
+```
+
+**Typical use case:** Run `futureRollbackSql` in a CI pipeline after linting your changelog to confirm that every pending changeset has a valid rollback path before merging.
+
+---
+
+## futureRollbackCountSql
+
+Generates rollback SQL for the next `N` undeployed changesets only.
+
+**Command name (source):** `FutureRollbackCountSqlCommandStep.COMMAND_NAME = {"futureRollbackCountSql"}`
+
+<ParamField path="--count" type="integer" required>
+  Number of undeployed changesets to generate rollback SQL for.
+</ParamField>
+
+```bash
+liquibase futureRollbackCountSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --count=5 \
+  --output-file=future-rollback-count.sql
+```

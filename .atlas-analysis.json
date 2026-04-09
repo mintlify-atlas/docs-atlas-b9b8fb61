@@ -1,0 +1,107 @@
+{
+  "projectType": "data-platform",
+  "projectName": "Liquibase",
+  "projectDescription": "Liquibase is an open-source database schema change management tool that helps teams track, version, and deploy database migrations across multiple database platforms.",
+  "theme": "aspen",
+  "primaryColor": "#34b3e4",
+  "lightColor": "#16213d",
+  "darkColor": "#b2bedc",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/changelog",
+              "concepts/changesets",
+              "concepts/preconditions",
+              "concepts/contexts-labels"
+            ]
+          },
+          {
+            "group": "Change Types",
+            "pages": [
+              "changes/overview",
+              "changes/structural",
+              "changes/data",
+              "changes/custom"
+            ]
+          },
+          {
+            "group": "Commands",
+            "pages": [
+              "commands/update",
+              "commands/rollback",
+              "commands/diff",
+              "commands/snapshot",
+              "commands/utility"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "integrations/maven",
+              "integrations/spring-boot",
+              "integrations/cli",
+              "integrations/ci-cd"
+            ]
+          },
+          {
+            "group": "Configuration & Extension",
+            "pages": [
+              "configuration/properties",
+              "configuration/extensions",
+              "configuration/supported-databases"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Database schema change tracking with DATABASECHANGELOG table",
+    "Support for XML, YAML, JSON, and SQL changelog formats",
+    "Rollback support for reversible changes",
+    "Diff and snapshot generation between databases",
+    "Preconditions to conditionally apply changesets",
+    "Context and label filtering for environment-specific deployments",
+    "Extensible plugin system for custom changes and database support",
+    "Built-in integrations with Maven, Spring Boot, Ant, and CI/CD tools",
+    "Support for 20+ databases including MySQL, PostgreSQL, Oracle, MSSQL, DB2, and more",
+    "Changelog locking to prevent concurrent deployments"
+  ],
+  "publicApiSurface": [
+    "liquibase.Liquibase (main facade class)",
+    "liquibase update",
+    "liquibase rollback",
+    "liquibase rollbackCount",
+    "liquibase rollbackToDate",
+    "liquibase diff",
+    "liquibase generateChangelog",
+    "liquibase snapshot",
+    "liquibase status",
+    "liquibase history",
+    "liquibase validate",
+    "liquibase tag",
+    "liquibase changelogSync",
+    "liquibase dropAll",
+    "liquibase clearChecksums",
+    "liquibase releaseLocks",
+    "liquibase init project",
+    "liquibase.change.Change (extension interface)",
+    "liquibase.database.Database (extension interface)",
+    "liquibase.command.CommandStep (extension interface)",
+    "liquibase.precondition.Precondition (extension interface)",
+    "SpringLiquibase (Spring Boot integration)"
+  ]
+}

@@ -1,0 +1,194 @@
+---
+title: "Maven Plugin"
+description: "Run Liquibase database migrations directly from your Maven build using the liquibase-maven-plugin."
+---
+
+The `liquibase-maven-plugin` integrates Liquibase into your Maven build lifecycle, letting you apply changelogs, roll back changes, generate diffs, and more — all without leaving your build toolchain.
+
+## Adding the plugin
+
+Add the plugin to the `<build><plugins>` section of your `pom.xml`:
+
+```xml pom.xml
+<build>
+  <plugins>
+    <plugin>
+      <groupId>org.liquibase</groupId>
+      <artifactId>liquibase-maven-plugin</artifactId>
+      <version>5.0.2</version>
+      <configuration>
+        <driver>org.postgresql.Driver</driver>
+        <url>jdbc:postgresql://localhost:5432/mydb</url>
+        <username>dbuser</username>
+        <password>dbpassword</password>
+        <changeLogFile>src/main/resources/db/changelog/db.changelog-master.xml</changeLogFile>
+      </configuration>
+      <dependencies>
+        <dependency>
+          <groupId>org.postgresql</groupId>
+          <artifactId>postgresql</artifactId>
+          <version>42.7.3</version>
+        </dependency>
+      </dependencies>
+    </plugin>
+  </plugins>
+</build>
+```
+
+## Configuration via `liquibase.properties`
+
+Instead of embedding credentials in `pom.xml`, place a `liquibase.properties` file in your project root or on the classpath:
+
+```properties liquibase.properties
+driver=org.postgresql.Driver
+url=jdbc:postgresql://localhost:5432/mydb
+username=dbuser
+password=dbpassword
+changeLogFile=src/main/resources/db/changelog/db.changelog-master.xml
+contexts=production
+defaultSchemaName=public
+```
+
+Point the plugin at this file from `pom.xml`:
+
+```xml pom.xml (with defaultsFile)
+<configuration>
+  <defaultsFile>${project.basedir}/liquibase.properties</defaultsFile>
+</configuration>
+```
+
+<Note>
+  You can override any property at runtime by passing a system property to Maven. For example:
+  `mvn liquibase:update -Dliquibase.url=jdbc:postgresql://prod-host:5432/mydb -Dliquibase.username=admin -Dliquibase.password=secret`
+</Note>
+
+## Running a goal
+
+```bash
+mvn liquibase:update
+```
+
+## Available goals
+
+<AccordionGroup>
+  <Accordion title="liquibase:update">
+    Applies all pending changesets from the changelog to the database.
+
+    ```bash
+    mvn liquibase:update
+    ```
+
+    Key parameters:
+
+    | Parameter | Description |
+    |-----------|-------------|
+    | `changeLogFile` | Path to the root changelog file |
+    | `contexts` | Comma-separated list of contexts to run |
+    | `labels` | Label expression to filter changesets |
+    | `dropFirst` | Drop all database objects before updating (default: `false`) |
+    | `changesToApply` | Number of changesets to apply (0 means all) |
+    | `toTag` | Apply changesets up to and including this tag |
+  </Accordion>
+
+  <Accordion title="liquibase:rollback">
+    Rolls back changesets to a specified tag, date, or count.
+
+    ```bash
+    mvn liquibase:rollback -Dliquibase.rollbackTag=v1.0
+    ```
+
+    Key parameters:
+
+    | Parameter | Description |
+    |-----------|-------------|
+    | `rollbackTag` | Tag to roll back to |
+    | `rollbackCount` | Number of changesets to roll back |
+    | `rollbackDate` | Roll back to changes made before this date |
+  </Accordion>
+
+  <Accordion title="liquibase:diff">
+    Compares two databases and reports differences. Useful for drift detection.
+
+    ```bash
+    mvn liquibase:diff \
+      -Dliquibase.referenceUrl=jdbc:postgresql://localhost:5432/refdb \
+      -Dliquibase.referenceUsername=refuser \
+      -Dliquibase.referencePassword=refpass
+    ```
+  </Accordion>
+
+  <Accordion title="liquibase:generateChangeLog">
+    Generates a changelog by introspecting an existing database schema.
+
+    ```bash
+    mvn liquibase:generateChangeLog -Dliquibase.outputChangeLogFile=generated.xml
+    ```
+  </Accordion>
+
+  <Accordion title="liquibase:status">
+    Lists changesets that have not yet been applied to the database.
+
+    ```bash
+    mvn liquibase:status
+    ```
+  </Accordion>
+
+  <Accordion title="liquibase:validate">
+    Validates the changelog for errors without executing any changesets.
+
+    ```bash
+    mvn liquibase:validate
+    ```
+  </Accordion>
+
+  <Accordion title="liquibase:changelogSync">
+    Marks all changesets in the changelog as already run without executing them. Use this to bring an existing database under Liquibase management.
+
+    ```bash
+    mvn liquibase:changelogSync
+    ```
+  </Accordion>
+
+  <Accordion title="liquibase:dropAll">
+    Drops all database objects owned by the connected user. Use with caution.
+
+    ```bash
+    mvn liquibase:dropAll
+    ```
+  </Accordion>
+
+  <Accordion title="liquibase:clearChecksums">
+    Clears all stored checksums in the `DATABASECHANGELOG` table. Changesets will be re-validated on the next `update` run.
+
+    ```bash
+    mvn liquibase:clearChecksums
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Binding to a build phase
+
+To run `liquibase:update` automatically during the build (for example, before integration tests), bind the goal to a lifecycle phase:
+
+```xml pom.xml (lifecycle binding)
+<plugin>
+  <groupId>org.liquibase</groupId>
+  <artifactId>liquibase-maven-plugin</artifactId>
+  <version>5.0.2</version>
+  <executions>
+    <execution>
+      <id>update-schema</id>
+      <phase>pre-integration-test</phase>
+      <goals>
+        <goal>update</goal>
+      </goals>
+    </execution>
+  </executions>
+  <configuration>
+    <url>jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1</url>
+    <username>sa</username>
+    <password></password>
+    <changeLogFile>src/main/resources/db/changelog/db.changelog-master.xml</changeLogFile>
+  </configuration>
+</plugin>
+```

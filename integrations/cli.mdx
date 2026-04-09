@@ -1,0 +1,205 @@
+---
+title: "Command Line Interface"
+description: "Install and use the Liquibase CLI to apply changelogs, roll back changes, and manage your database schema from the terminal."
+---
+
+The Liquibase CLI is a standalone executable that lets you run any Liquibase command directly from the terminal without a build tool or application server.
+
+## Installation
+
+<Tabs>
+  <Tab title="macOS">
+    **Homebrew (recommended)**
+
+    ```bash
+    brew install liquibase
+    ```
+
+    **Manual installation**
+
+    1. Download the latest `.tar.gz` from [github.com/liquibase/liquibase/releases](https://github.com/liquibase/liquibase/releases).
+    2. Extract the archive:
+
+    ```bash
+    tar -xzf liquibase-<version>.tar.gz -C /opt/liquibase
+    ```
+
+    3. Add to your `PATH`:
+
+    ```bash
+    export PATH="$PATH:/opt/liquibase"
+    ```
+
+    4. Verify the installation:
+
+    ```bash
+    liquibase --version
+    ```
+  </Tab>
+  <Tab title="Linux">
+    **Manual installation**
+
+    1. Download the latest `.tar.gz` from [github.com/liquibase/liquibase/releases](https://github.com/liquibase/liquibase/releases).
+    2. Extract and install:
+
+    ```bash
+    tar -xzf liquibase-<version>.tar.gz -C /opt/liquibase
+    sudo ln -s /opt/liquibase/liquibase /usr/local/bin/liquibase
+    ```
+
+    3. Verify the installation:
+
+    ```bash
+    liquibase --version
+    ```
+
+    **Snap**
+
+    ```bash
+    sudo snap install liquibase
+    ```
+  </Tab>
+  <Tab title="Windows">
+    **Installer**
+
+    Download the `.exe` installer from [github.com/liquibase/liquibase/releases](https://github.com/liquibase/liquibase/releases) and run it. The installer adds Liquibase to your `PATH` automatically.
+
+    **Chocolatey**
+
+    ```powershell
+    choco install liquibase
+    ```
+
+    **Manual**
+
+    1. Download the `.zip` from the releases page.
+    2. Extract to a directory, e.g. `C:\liquibase`.
+    3. Add `C:\liquibase` to your `PATH` environment variable.
+    4. Verify the installation:
+
+    ```powershell
+    liquibase --version
+    ```
+  </Tab>
+</Tabs>
+
+## Configuration
+
+Liquibase resolves configuration values in priority order (highest to lowest):
+
+1. **CLI flags** — `--url=jdbc:postgresql://...`
+2. **Environment variables** — `LIQUIBASE_URL=jdbc:postgresql://...`
+3. **`liquibase.properties` file** — key/value pairs in the defaults file
+
+### `liquibase.properties` file
+
+Place a `liquibase.properties` file in your working directory or in `LIQUIBASE_HOME`. This is the standard way to configure persistent defaults.
+
+```properties liquibase.properties
+# Database connection
+driver=org.postgresql.Driver
+url=jdbc:postgresql://localhost:5432/mydb
+username=dbuser
+password=dbpassword
+
+# Changelog
+changeLogFile=db/changelog/db.changelog-master.xml
+
+# Default schema
+defaultSchemaName=public
+
+# Logging
+logLevel=INFO
+logFile=liquibase.log
+```
+
+Liquibase looks for `liquibase.properties` in the current working directory by default. You can specify an alternate path with the `--defaults-file` flag:
+
+```bash
+liquibase --defaults-file=/etc/liquibase/liquibase.properties update
+```
+
+### Environment variables
+
+Set connection details as environment variables to avoid storing credentials in files.
+
+<Tabs>
+  <Tab title="Linux / macOS">
+    ```bash
+    export LIQUIBASE_URL="jdbc:postgresql://localhost:5432/mydb"
+    export LIQUIBASE_USERNAME="dbuser"
+    export LIQUIBASE_PASSWORD="dbpassword"
+    export LIQUIBASE_COMMAND_CHANGELOG_FILE="db/changelog/db.changelog-master.xml"
+    ```
+  </Tab>
+  <Tab title="Windows (PowerShell)">
+    ```powershell
+    $env:LIQUIBASE_URL = "jdbc:postgresql://localhost:5432/mydb"
+    $env:LIQUIBASE_USERNAME = "dbuser"
+    $env:LIQUIBASE_PASSWORD = "dbpassword"
+    $env:LIQUIBASE_COMMAND_CHANGELOG_FILE = "db/changelog/db.changelog-master.xml"
+    ```
+  </Tab>
+</Tabs>
+
+| Variable | Description |
+|----------|-------------|
+| `LIQUIBASE_URL` | JDBC connection URL |
+| `LIQUIBASE_USERNAME` | Database username |
+| `LIQUIBASE_PASSWORD` | Database password |
+| `LIQUIBASE_COMMAND_CHANGELOG_FILE` | Path to the root changelog file |
+| `LIQUIBASE_HOME` | Liquibase installation directory |
+| `LIQUIBASE_DRIVER` | JDBC driver class name |
+
+## Global flags
+
+These flags apply to every Liquibase command and can precede the command name on the CLI:
+
+| Flag | Description |
+|------|-------------|
+| `--log-level=<level>` | Log verbosity: `OFF`, `SEVERE`, `WARNING`, `INFO`, `FINE` (default: `OFF`) |
+| `--log-file=<path>` | Write logs to a file (use `.gz` extension to compress) |
+| `--defaults-file=<path>` | Path to the defaults file (default: `liquibase.properties` in the working directory) |
+| `--search-path=<paths>` | Comma-separated list of directories and JARs to search for changelog files and classes |
+
+```bash
+liquibase \
+  --log-level=INFO \
+  --log-file=migration.log \
+  --defaults-file=config/liquibase.properties \
+  update
+```
+
+## Common commands
+
+```bash
+# Apply all pending changesets
+liquibase update
+
+# Preview the SQL that would be executed (no changes applied)
+liquibase updateSql
+
+# Roll back the last 3 changesets
+liquibase rollbackCount --count=3
+
+# Roll back to a named tag
+liquibase rollback --tag=v1.2.0
+
+# Show changesets not yet applied
+liquibase status
+
+# Validate the changelog for errors
+liquibase validate
+
+# Mark all changesets as run without executing them
+liquibase changelogSync
+
+# Generate a changelog from an existing database
+liquibase generateChangelog --changelog-file=generated.xml
+
+# Clear all stored checksums
+liquibase clearChecksums
+
+# Drop all database objects owned by the connected user
+liquibase dropAll
+```

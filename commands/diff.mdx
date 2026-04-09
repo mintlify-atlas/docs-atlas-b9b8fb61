@@ -1,0 +1,233 @@
+---
+title: "Diff and generate changelog"
+description: "Compare two database schemas and capture or record the differences. Covers the diff, diffChangelog, and generateChangelog commands."
+---
+
+The diff family of commands compares two database schemas and reports what is different between them. This is useful for detecting schema drift, generating changelogs from an existing database, and validating that a deployment left the target in the expected state.
+
+## How diff works
+
+Liquibase connects to two databases — a **reference** database and a **target** database — takes a snapshot of each, and computes the set of objects that are:
+
+- **Missing** from the target (present in reference but not target)
+- **Unexpected** in the target (present in target but not reference)
+- **Changed** (present in both but with differing attributes)
+
+## Common parameters
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL for the **target** database (the database being compared against the reference).
+</ParamField>
+
+<ParamField path="--username" type="string">
+  Username for the target database.
+</ParamField>
+
+<ParamField path="--password" type="string">
+  Password for the target database.
+</ParamField>
+
+<ParamField path="--reference-url" type="string" required>
+  JDBC connection URL for the **reference** database (the source of truth).
+</ParamField>
+
+<ParamField path="--reference-username" type="string">
+  Username for the reference database.
+</ParamField>
+
+<ParamField path="--reference-password" type="string">
+  Password for the reference database.
+</ParamField>
+
+---
+
+## diff
+
+Compares the reference database against the target database and outputs a human-readable report of the differences.
+
+**Command name (source):** `DiffCommandStep.COMMAND_NAME = {"diff"}`  
+**Short description:** "Outputs a description of differences. If you have a Liquibase License Key, you can output the differences as JSON using the `--format=JSON` option."
+
+<ParamField path="--format" type="string" default="TXT">
+  Output format. Accepts `TXT` (default) or `JSON`/`JSON_PRETTY` (requires a valid Liquibase Pro license key).
+</ParamField>
+
+```bash
+liquibase diff \
+  --url=jdbc:postgresql://localhost:5432/target_db \
+  --username=dbuser \
+  --password=secret \
+  --reference-url=jdbc:postgresql://localhost:5432/reference_db \
+  --reference-username=dbuser \
+  --reference-password=secret
+```
+
+**Sample output (TXT format):**
+
+```text
+Diff Results:
+Reference Database: dbuser @ jdbc:postgresql://localhost:5432/reference_db
+Comparison Database: dbuser @ jdbc:postgresql://localhost:5432/target_db
+
+Liquibase schema comparison:
+Missing Catalog(s): NONE
+Unexpected Catalog(s): NONE
+Changed Catalog(s): NONE
+
+Missing Column(s): NONE
+Unexpected Column(s): NONE
+Changed Column(s):
+     PUBLIC.ORDERS.STATUS
+          nullability changed from 'nullable' to 'not null'
+
+Missing Table(s):
+     PUBLIC.INVOICES
+Unexpected Table(s): NONE
+Changed Table(s): NONE
+```
+
+<Tip>
+  Comparing a staging database against production is a quick way to confirm that a deployment applied all expected changes and introduced no unintended differences.
+</Tip>
+
+---
+
+## diffChangelog
+
+Compares the reference database to the target database and writes the differences as changesets to a new changelog file. This lets you bring the target database in sync with the reference by deploying the generated changelog.
+
+**Command name (source):** `DiffChangelogCommandStep.COMMAND_NAME = {"diffChangelog"}`  
+**Short description:** "Compare two databases to produce changesets and write them to a changelog file."
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the output changelog file. The file format is determined by the extension (`.xml`, `.yaml`, `.json`, `.sql`).
+</ParamField>
+
+<ParamField path="--author" type="string">
+  Author value to assign to all generated changesets.
+</ParamField>
+
+<ParamField path="--contexts" type="string">
+  Context filter expression to embed in the generated changesets.
+</ParamField>
+
+<ParamField path="--labels" type="string">
+  Label filter expression to embed in the generated changesets.
+</ParamField>
+
+<ParamField path="--use-or-replace-option" type="boolean" default="false">
+  When `true`, adds `OR REPLACE` to generated `CREATE VIEW` statements.
+</ParamField>
+
+```bash
+liquibase diffChangelog \
+  --url=jdbc:postgresql://localhost:5432/target_db \
+  --username=dbuser \
+  --password=secret \
+  --reference-url=jdbc:postgresql://localhost:5432/reference_db \
+  --reference-username=refuser \
+  --reference-password=refsecret \
+  --changelog-file=diff-changelog.xml \
+  --author=ci-bot
+```
+
+**Sample generated changelog (`diff-changelog.xml`):**
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="1744200000000-1" author="ci-bot">
+        <createTable tableName="invoices">
+            <column name="id" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="amount" type="DECIMAL(10,2)"/>
+            <column name="created_at" type="TIMESTAMP"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="1744200000000-2" author="ci-bot">
+        <addNotNullConstraint
+            tableName="orders"
+            columnName="status"
+            columnDataType="VARCHAR(50)"/>
+    </changeSet>
+
+</databaseChangeLog>
+```
+
+After reviewing the generated file, deploy it to the target with:
+
+```bash
+liquibase update \
+  --changelog-file=diff-changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/target_db \
+  --username=dbuser \
+  --password=secret
+```
+
+---
+
+## generateChangelog
+
+Introspects an existing database and generates a changelog that represents its current state. Use this to bring a database under Liquibase management for the first time, or to create a baseline snapshot.
+
+**Command name (source):** `GenerateChangelogCommandStep.COMMAND_NAME = {"generateChangelog"}`  
+**Short description:** "Generate a changelog" / "Writes Change Log XML to copy the current state of the database to standard out or a file."
+
+<Note>
+  `generateChangelog` connects to a single database (the source) and treats it as both reference and target. It generates a changelog that would recreate all objects from scratch.
+</Note>
+
+<ParamField path="--changelog-file" type="string">
+  Output file path. If omitted, output is written to stdout.
+</ParamField>
+
+<ParamField path="--author" type="string">
+  Author name to use for all generated changesets.
+</ParamField>
+
+<ParamField path="--overwrite-output-file" type="boolean" default="false">
+  Allow overwriting an existing output file. Defaults to `false`; Liquibase raises an error if the file exists and this flag is not set.
+</ParamField>
+
+<ParamField path="--contexts" type="string">
+  Context expression to embed in generated changesets.
+</ParamField>
+
+<ParamField path="--labels" type="string">
+  Label expression to embed in generated changesets.
+</ParamField>
+
+```bash
+liquibase generateChangelog \
+  --url=jdbc:postgresql://localhost:5432/legacy_db \
+  --username=dbuser \
+  --password=secret \
+  --changelog-file=baseline.xml \
+  --author=team \
+  --overwrite-output-file=true
+```
+
+**Typical onboarding workflow:**
+
+<Steps>
+  <Step title="Generate baseline changelog">
+    Run `generateChangelog` against the existing production database to capture its current schema.
+  </Step>
+  <Step title="Mark changesets as deployed">
+    Run `changelogSync` so Liquibase records the baseline as already applied. This prevents it from trying to re-create objects that already exist.
+  </Step>
+  <Step title="Start managing changes">
+    Add new changesets to the changelog going forward. All future deployments use `update` against this changelog.
+  </Step>
+</Steps>
+
+<Warning>
+  For SQL-format changelogs (`--changelog-file=baseline.sql`), check whether the `splitStatements` attribute is correct for your database and SQL dialect. Liquibase displays a reminder about this when generating `.sql` changelogs.
+</Warning>

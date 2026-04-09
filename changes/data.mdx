@@ -1,0 +1,302 @@
+---
+title: "Data changes (DML)"
+description: "Reference for all Liquibase DML change types: insert, update, delete, loadData, loadUpdateData, sql, sqlFile, and executeCommand — with XML examples."
+---
+
+Data change types generate DML (Data Manipulation Language) SQL such as `INSERT`, `UPDATE`, and `DELETE`, or execute raw SQL and shell commands. They are used to seed reference data, migrate existing records, and run scripts as part of a controlled deployment.
+
+<Note>
+  Most data change types do **not** generate rollback SQL automatically. If you need to roll back a data change, add a `<rollback>` block inside the changeset with the inverse SQL, or use `<delete>` to undo an `<insert>`.
+</Note>
+
+## insert
+
+Inserts a single row into a table. Each `<column>` element specifies the column name and value.
+
+```xml
+<changeSet id="100" author="alice">
+    <insert tableName="account">
+        <column name="id" valueNumeric="1"/>
+        <column name="email" value="alice@example.com"/>
+        <column name="full_name" value="Alice Smith"/>
+        <column name="is_active" valueBoolean="true"/>
+        <column name="created_at" valueDate="2024-01-01T00:00:00"/>
+    </insert>
+</changeSet>
+```
+
+Column value attributes:
+
+| Attribute | Description |
+|---|---|
+| `value` | String value |
+| `valueNumeric` | Numeric value |
+| `valueBoolean` | Boolean value (`true` / `false`) |
+| `valueDate` | Date/time value in ISO format |
+| `valueComputed` | Expression evaluated by the database (e.g. `CURRENT_TIMESTAMP`) |
+| `valueSequenceNext` | Next value from a named sequence |
+
+The `insert` change supports the `dbms` attribute to target specific databases:
+
+```xml
+<changeSet id="101" author="alice">
+    <insert tableName="config" dbms="postgresql,mysql">
+        <column name="key" value="feature_flag_x"/>
+        <column name="value" value="enabled"/>
+    </insert>
+</changeSet>
+```
+
+---
+
+## update
+
+Updates one or more rows in a table. Use the `where` attribute (or nested `<whereParams>`) to target specific rows. The `<column>` elements define the new values.
+
+```xml
+<changeSet id="102" author="alice">
+    <update tableName="account">
+        <column name="is_active" valueBoolean="false"/>
+        <column name="full_name" value="Alice Johnson"/>
+        <where>email = 'alice@example.com'</where>
+    </update>
+</changeSet>
+```
+
+Using parameterised `where` to avoid SQL injection in the change definition:
+
+```xml
+<changeSet id="103" author="alice">
+    <update tableName="account">
+        <column name="is_active" valueBoolean="false"/>
+        <where>id = :value</where>
+        <whereParams>
+            <param valueNumeric="42"/>
+        </whereParams>
+    </update>
+</changeSet>
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `tableName` | Yes | Table to update |
+| `where` | No | SQL WHERE clause (without the `WHERE` keyword) |
+
+---
+
+## delete
+
+Deletes rows from a table matching an optional WHERE clause. Omitting `where` deletes all rows.
+
+```xml
+<changeSet id="104" author="alice">
+    <delete tableName="account">
+        <where>is_active = false</where>
+    </delete>
+</changeSet>
+```
+
+Delete a single row by primary key:
+
+```xml
+<changeSet id="105" author="alice">
+    <delete tableName="account">
+        <where>id = :value</where>
+        <whereParams>
+            <param valueNumeric="42"/>
+        </whereParams>
+    </delete>
+</changeSet>
+```
+
+<Warning>
+  Deleting without a `where` clause removes all rows from the table. Always verify the clause before deploying to production.
+</Warning>
+
+---
+
+## loadData
+
+Loads rows from a CSV file into an existing table using batch inserts. This is the recommended way to seed large reference datasets.
+
+Given a CSV file `db/data/country.csv`:
+
+```csv
+code,name,continent
+US,United States,North America
+GB,United Kingdom,Europe
+JP,Japan,Asia
+```
+
+The changelog entry:
+
+```xml
+<changeSet id="106" author="alice">
+    <loadData tableName="country"
+              file="db/data/country.csv"
+              relativeToChangelogFile="true"
+              separator=","
+              encoding="UTF-8">
+        <column name="code"      type="STRING"/>
+        <column name="name"      type="STRING"/>
+        <column name="continent" type="STRING"/>
+    </loadData>
+</changeSet>
+```
+
+Key parameters:
+
+| Parameter | Required | Description |
+|---|---|---|
+| `tableName` | Yes | Target table |
+| `file` | Yes | Path to the CSV file |
+| `relativeToChangelogFile` | No | Resolve `file` relative to the changelog file location |
+| `separator` | No | Column delimiter (default: `,`) |
+| `quotchar` | No | Quote character (default: `"`) |
+| `encoding` | No | File encoding (default: system default) |
+| `commentLineStartsWith` | No | Lines starting with this string are treated as comments (default: `#`) |
+| `usePreparedStatements` | No | Use JDBC prepared statements for the insert batch |
+
+Column `type` values control how Liquibase parses each CSV cell:
+
+| Type | Description |
+|---|---|
+| `STRING` | Insert as a string |
+| `NUMERIC` | Insert as a number |
+| `BOOLEAN` | Insert as a boolean |
+| `DATE` | Parse as a date |
+| `DATETIME` | Parse as a timestamp |
+| `UUID` | Insert as a UUID |
+| `BLOB` | Insert binary data (Base64-encoded in the CSV) |
+| `CLOB` | Insert large text |
+| `SKIP` | Ignore this column |
+
+<Tip>
+  Lines in the CSV beginning with `#` are ignored as comments by default. Use this to add human-readable headers or notes in your seed files.
+</Tip>
+
+---
+
+## loadUpdateData
+
+Works like `loadData` but issues an `INSERT` or `UPDATE` depending on whether the row already exists (matched by the primary key columns). It also generates `DELETE` statements for rollback.
+
+```xml
+<changeSet id="107" author="alice">
+    <loadUpdateData tableName="country"
+                    file="db/data/country.csv"
+                    relativeToChangelogFile="true"
+                    primaryKey="code">
+        <column name="code"      type="STRING"/>
+        <column name="name"      type="STRING"/>
+        <column name="continent" type="STRING"/>
+    </loadUpdateData>
+</changeSet>
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `primaryKey` | Yes | Comma-separated column(s) used to match existing rows |
+| `onlyUpdate` | No | If `true`, skip rows that don't already exist |
+
+All other parameters are identical to `loadData`.
+
+---
+
+## sql
+
+Executes raw inline SQL directly against the database. Use this when no other change type fits your use case.
+
+```xml
+<changeSet id="108" author="alice">
+    <sql dbms="postgresql">
+        UPDATE account
+        SET display_name = CONCAT(first_name, ' ', last_name)
+        WHERE display_name IS NULL;
+    </sql>
+</changeSet>
+```
+
+Multiple statements separated by `;`:
+
+```xml
+<changeSet id="109" author="alice">
+    <sql splitStatements="true" stripComments="true">
+        INSERT INTO config (key, value) VALUES ('max_retries', '3');
+        INSERT INTO config (key, value) VALUES ('timeout_seconds', '30');
+    </sql>
+</changeSet>
+```
+
+With an explicit rollback:
+
+```xml
+<changeSet id="110" author="alice">
+    <sql>
+        UPDATE account SET tier = 'premium' WHERE id = 99;
+    </sql>
+    <rollback>
+        UPDATE account SET tier = 'standard' WHERE id = 99;
+    </rollback>
+</changeSet>
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `dbms` | No | Comma-separated list of databases to target |
+| `splitStatements` | No | Split on `;` and execute each statement individually (default: `true`) |
+| `stripComments` | No | Remove SQL comments before execution (default: `false`) |
+| `endDelimiter` | No | Alternative statement delimiter |
+
+---
+
+## sqlFile
+
+Executes SQL stored in an external file. This keeps large migration scripts out of the changelog and allows them to be version-controlled separately.
+
+```xml
+<changeSet id="111" author="alice">
+    <sqlFile path="migrations/backfill_display_names.sql"
+             relativeToChangelogFile="true"
+             splitStatements="true"
+             stripComments="true"
+             encoding="UTF-8"/>
+</changeSet>
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `path` | Yes | Path to the SQL file |
+| `relativeToChangelogFile` | No | Resolve `path` relative to the changelog file |
+| `encoding` | No | File encoding |
+| `splitStatements` | No | Split on the delimiter and execute individually (default: `true`) |
+| `stripComments` | No | Strip SQL comments (default: `false`) |
+| `endDelimiter` | No | Statement delimiter (default: `;`) |
+| `dbms` | No | Databases to target |
+
+---
+
+## executeCommand
+
+Runs an OS-level shell command or executable during the migration. Because this change does not generate SQL, some Liquibase commands (such as `update-sql`) log a comment instead of executing the command.
+
+```xml
+<changeSet id="112" author="alice">
+    <executeCommand executable="python3" os="Linux,Mac OS X" timeout="60s">
+        <arg value="scripts/send_notification.py"/>
+        <arg value="--env=production"/>
+    </executeCommand>
+</changeSet>
+```
+
+| Parameter | Required | Description |
+|---|---|---|
+| `executable` | Yes | Path or name of the executable |
+| `os` | No | Comma-separated list of OS names on which to run (e.g. `Linux`, `Mac OS X`, `Windows 10`) |
+| `timeout` | No | Maximum run time, e.g. `30s`, `5m`, `1h` |
+
+Arguments are specified as `<arg value="..."/>` child elements.
+
+<Warning>
+  Shell commands are not portable across operating systems. Use the `os` attribute to guard commands that only apply to specific platforms, and prefer SQL-based changes whenever possible.
+</Warning>

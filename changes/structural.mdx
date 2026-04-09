@@ -1,0 +1,598 @@
+---
+title: "Structural changes (DDL)"
+description: "Reference for all Liquibase DDL change types: tables, columns, constraints, indexes, sequences, views, and procedures — with XML examples and parameter descriptions."
+---
+
+Structural change types generate DDL (Data Definition Language) SQL such as `CREATE TABLE`, `ALTER TABLE`, and `DROP INDEX`. Liquibase can automatically generate rollback SQL for most structural changes.
+
+<AccordionGroup>
+
+  <Accordion title="Tables" icon="table" defaultOpen={true}>
+
+    ### createTable
+
+    Creates a new table. Each `<column>` element defines a column, and the optional `<constraints>` child applies inline constraints.
+
+    ```xml
+    <changeSet id="1" author="alice">
+        <createTable tableName="customer" schemaName="public" remarks="Stores customer accounts">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="email" type="VARCHAR(255)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="full_name" type="VARCHAR(255)"/>
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+    ```
+
+    Key parameters:
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table to create |
+    | `schemaName` | No | Target schema |
+    | `catalogName` | No | Target catalog |
+    | `tablespace` | No | Tablespace to create the table in |
+    | `remarks` | No | Table-level comment |
+    | `ifNotExists` | No | Skip creation if the table already exists |
+
+    ---
+
+    ### dropTable
+
+    Drops an existing table and, optionally, any foreign key constraints that reference it.
+
+    ```xml
+    <changeSet id="2" author="alice">
+        <dropTable tableName="customer" cascadeConstraints="true"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table to drop |
+    | `cascadeConstraints` | No | Drop dependent constraints first |
+    | `schemaName` | No | Target schema |
+
+    ---
+
+    ### renameTable
+
+    Renames an existing table.
+
+    ```xml
+    <changeSet id="3" author="alice">
+        <renameTable oldTableName="customer" newTableName="account"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `oldTableName` | Yes | Current name of the table |
+    | `newTableName` | Yes | New name for the table |
+    | `schemaName` | No | Target schema |
+
+  </Accordion>
+
+  <Accordion title="Columns" icon="columns-3">
+
+    ### addColumn
+
+    Adds one or more columns to an existing table. Supports constraints, default values, and auto-increment in the same way as `createTable`.
+
+    ```xml
+    <changeSet id="4" author="alice">
+        <addColumn tableName="account">
+            <column name="phone" type="VARCHAR(30)"/>
+            <column name="is_active" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Table to add the column to |
+    | `schemaName` | No | Target schema |
+    | `catalogName` | No | Target catalog |
+
+    Each `<column>` element accepts:
+
+    | Attribute | Description |
+    |---|---|
+    | `name` | Column name |
+    | `type` | SQL data type (e.g. `VARCHAR(255)`, `INT`, `TIMESTAMP`) |
+    | `defaultValue` | Default string value |
+    | `defaultValueNumeric` | Default numeric value |
+    | `defaultValueBoolean` | Default boolean value |
+    | `defaultValueDate` | Default date/time value |
+    | `defaultValueComputed` | Default as a computed expression |
+    | `autoIncrement` | Mark column as auto-increment / identity |
+    | `remarks` | Column comment |
+
+    ---
+
+    ### dropColumn
+
+    Removes a column from a table.
+
+    ```xml
+    <changeSet id="5" author="alice">
+        <dropColumn tableName="account" columnName="phone"/>
+    </changeSet>
+    ```
+
+    To drop multiple columns at once, nest `<column>` elements instead of using `columnName`:
+
+    ```xml
+    <changeSet id="6" author="alice">
+        <dropColumn tableName="account">
+            <column name="phone"/>
+            <column name="fax"/>
+        </dropColumn>
+    </changeSet>
+    ```
+
+    ---
+
+    ### renameColumn
+
+    Renames a column. You must specify the current data type on databases that require it.
+
+    ```xml
+    <changeSet id="7" author="alice">
+        <renameColumn tableName="account"
+                      oldColumnName="full_name"
+                      newColumnName="display_name"
+                      columnDataType="VARCHAR(255)"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table |
+    | `oldColumnName` | Yes | Current column name |
+    | `newColumnName` | Yes | New column name |
+    | `columnDataType` | No | Data type required by some databases |
+
+    ---
+
+    ### modifyDataType
+
+    Changes the data type of an existing column.
+
+    ```xml
+    <changeSet id="8" author="alice">
+        <modifyDataType tableName="account"
+                        columnName="display_name"
+                        newDataType="VARCHAR(512)"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table |
+    | `columnName` | Yes | Column whose type to change |
+    | `newDataType` | Yes | New SQL data type |
+    | `schemaName` | No | Target schema |
+
+  </Accordion>
+
+  <Accordion title="Primary keys" icon="key">
+
+    ### addPrimaryKey
+
+    Adds a primary key constraint to one or more existing columns.
+
+    ```xml
+    <changeSet id="9" author="alice">
+        <addPrimaryKey tableName="order_item"
+                       columnNames="order_id, product_id"
+                       constraintName="pk_order_item"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table |
+    | `columnNames` | Yes | Comma-separated list of columns |
+    | `constraintName` | No | Explicit constraint name |
+    | `schemaName` | No | Target schema |
+    | `tablespace` | No | Tablespace for the index backing the PK |
+
+    ---
+
+    ### dropPrimaryKey
+
+    Drops the primary key constraint from a table.
+
+    ```xml
+    <changeSet id="10" author="alice">
+        <dropPrimaryKey tableName="order_item"
+                        constraintName="pk_order_item"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table |
+    | `constraintName` | No | Name of the constraint to drop |
+
+  </Accordion>
+
+  <Accordion title="Foreign keys" icon="link">
+
+    ### addForeignKeyConstraint
+
+    Adds a foreign key constraint between a base column and a referenced table column. Supports `ON DELETE` and `ON UPDATE` referential actions.
+
+    ```xml
+    <changeSet id="11" author="alice">
+        <addForeignKeyConstraint
+            constraintName="fk_order_customer"
+            baseTableName="orders"
+            baseColumnNames="customer_id"
+            referencedTableName="account"
+            referencedColumnNames="id"
+            onDelete="RESTRICT"
+            onUpdate="CASCADE"
+            deferrable="false"
+            initiallyDeferred="false"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `constraintName` | Yes | Name of the foreign key constraint |
+    | `baseTableName` | Yes | Table containing the foreign key column |
+    | `baseColumnNames` | Yes | Foreign key column(s), comma-separated |
+    | `referencedTableName` | Yes | Table being referenced |
+    | `referencedColumnNames` | Yes | Referenced column(s), comma-separated |
+    | `onDelete` | No | Referential action on delete (`CASCADE`, `SET NULL`, `RESTRICT`, `NO ACTION`) |
+    | `onUpdate` | No | Referential action on update |
+    | `deferrable` | No | Whether the constraint is deferrable |
+    | `initiallyDeferred` | No | Whether to defer constraint checking until end of transaction |
+
+    ---
+
+    ### dropForeignKeyConstraint
+
+    Drops a foreign key constraint.
+
+    ```xml
+    <changeSet id="12" author="alice">
+        <dropForeignKeyConstraint baseTableName="orders"
+                                  constraintName="fk_order_customer"/>
+    </changeSet>
+    ```
+
+    ---
+
+    ### dropAllForeignKeyConstraints
+
+    Drops every foreign key constraint on the specified table.
+
+    ```xml
+    <changeSet id="13" author="alice">
+        <dropAllForeignKeyConstraints baseTableName="orders"/>
+    </changeSet>
+    ```
+
+  </Accordion>
+
+  <Accordion title="Unique and not-null constraints" icon="check-square">
+
+    ### addUniqueConstraint
+
+    Adds a unique constraint to one or more columns.
+
+    ```xml
+    <changeSet id="14" author="alice">
+        <addUniqueConstraint tableName="account"
+                             columnNames="email"
+                             constraintName="uq_account_email"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table |
+    | `columnNames` | Yes | Comma-separated column list |
+    | `constraintName` | No | Explicit constraint name |
+    | `schemaName` | No | Target schema |
+
+    ---
+
+    ### dropUniqueConstraint
+
+    Drops a unique constraint.
+
+    ```xml
+    <changeSet id="15" author="alice">
+        <dropUniqueConstraint tableName="account"
+                              constraintName="uq_account_email"/>
+    </changeSet>
+    ```
+
+    ---
+
+    ### addNotNullConstraint
+
+    Adds a NOT NULL constraint to a column, optionally backfilling a default value for existing rows first.
+
+    ```xml
+    <changeSet id="16" author="alice">
+        <addNotNullConstraint tableName="account"
+                              columnName="is_active"
+                              columnDataType="BOOLEAN"
+                              defaultNullValue="true"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `tableName` | Yes | Name of the table |
+    | `columnName` | Yes | Column to make non-nullable |
+    | `columnDataType` | No | Required on some databases |
+    | `defaultNullValue` | No | Value to set for existing NULL rows before applying the constraint |
+
+    ---
+
+    ### dropNotNullConstraint
+
+    Makes a column nullable.
+
+    ```xml
+    <changeSet id="17" author="alice">
+        <dropNotNullConstraint tableName="account"
+                               columnName="phone"
+                               columnDataType="VARCHAR(30)"/>
+    </changeSet>
+    ```
+
+  </Accordion>
+
+  <Accordion title="Indexes" icon="search">
+
+    ### createIndex
+
+    Creates an index on one or more columns of an existing table.
+
+    ```xml
+    <changeSet id="18" author="alice">
+        <createIndex indexName="idx_order_customer"
+                     tableName="orders"
+                     unique="false">
+            <column name="customer_id"/>
+            <column name="created_at" descending="true"/>
+        </createIndex>
+    </changeSet>
+    ```
+
+    For a unique index:
+
+    ```xml
+    <changeSet id="19" author="alice">
+        <createIndex indexName="idx_account_email"
+                     tableName="account"
+                     unique="true">
+            <column name="email"/>
+        </createIndex>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `indexName` | No | Name of the index |
+    | `tableName` | Yes | Table to index |
+    | `unique` | No | Whether to create a unique index |
+    | `tablespace` | No | Tablespace for the index |
+    | `clustered` | No | Create a clustered index (SQL Server) |
+    | `using` | No | Index method, e.g. `HASH` (PostgreSQL) |
+    | `associatedWith` | No | Hint that this index backs a `foreignKey`, `primaryKey`, or `uniqueConstraint` |
+
+    ---
+
+    ### dropIndex
+
+    Drops an existing index.
+
+    ```xml
+    <changeSet id="20" author="alice">
+        <dropIndex indexName="idx_order_customer" tableName="orders"/>
+    </changeSet>
+    ```
+
+  </Accordion>
+
+  <Accordion title="Sequences" icon="list-ol">
+
+    ### createSequence
+
+    Creates a database sequence. Sequences are supported on PostgreSQL, Oracle, DB2, and other databases that have native sequence objects.
+
+    ```xml
+    <changeSet id="21" author="alice">
+        <createSequence sequenceName="order_seq"
+                        startValue="1"
+                        incrementBy="1"
+                        minValue="1"
+                        maxValue="9999999999"
+                        cycle="false"
+                        ordered="false"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `sequenceName` | Yes | Name of the sequence |
+    | `startValue` | No | Starting value (default: 1) |
+    | `incrementBy` | No | Increment step |
+    | `minValue` | No | Minimum value |
+    | `maxValue` | No | Maximum value |
+    | `cycle` | No | Whether to wrap around at max/min |
+    | `ordered` | No | Guarantee ordering of sequence values |
+    | `cacheSize` | No | Number of values to pre-allocate |
+    | `schemaName` | No | Target schema |
+
+    ---
+
+    ### dropSequence
+
+    Drops an existing sequence.
+
+    ```xml
+    <changeSet id="22" author="alice">
+        <dropSequence sequenceName="order_seq"/>
+    </changeSet>
+    ```
+
+    ---
+
+    ### alterSequence
+
+    Modifies properties of an existing sequence.
+
+    ```xml
+    <changeSet id="23" author="alice">
+        <alterSequence sequenceName="order_seq"
+                       incrementBy="10"
+                       maxValue="99999999999"/>
+    </changeSet>
+    ```
+
+    ---
+
+    ### renameSequence
+
+    Renames an existing sequence (supported on databases that allow it).
+
+    ```xml
+    <changeSet id="24" author="alice">
+        <renameSequence oldSequenceName="order_seq"
+                        newSequenceName="sales_order_seq"/>
+    </changeSet>
+    ```
+
+  </Accordion>
+
+  <Accordion title="Views" icon="eye">
+
+    ### createView
+
+    Creates or replaces a database view.
+
+    ```xml
+    <changeSet id="25" author="alice">
+        <createView viewName="active_customers" replaceIfExists="true">
+            SELECT id, email, full_name
+            FROM account
+            WHERE is_active = true
+        </createView>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `viewName` | Yes | Name of the view |
+    | `replaceIfExists` | No | Use `CREATE OR REPLACE` if supported |
+    | `schemaName` | No | Target schema |
+    | `remarks` | No | View comment |
+
+    The body of the `<createView>` element is the SQL SELECT statement for the view.
+
+    ---
+
+    ### dropView
+
+    Drops a view.
+
+    ```xml
+    <changeSet id="26" author="alice">
+        <dropView viewName="active_customers"/>
+    </changeSet>
+    ```
+
+    ---
+
+    ### renameView
+
+    Renames a view.
+
+    ```xml
+    <changeSet id="27" author="alice">
+        <renameView oldViewName="active_customers"
+                    newViewName="active_accounts"/>
+    </changeSet>
+    ```
+
+  </Accordion>
+
+  <Accordion title="Stored procedures" icon="code">
+
+    ### createProcedure
+
+    Creates a stored procedure. The procedure body can be defined inline or loaded from an external SQL file.
+
+    Inline definition:
+
+    ```xml
+    <changeSet id="28" author="alice" runOnChange="true">
+        <createProcedure procedureName="get_account_by_email" dbms="postgresql">
+            CREATE OR REPLACE FUNCTION get_account_by_email(p_email VARCHAR)
+            RETURNS TABLE(id BIGINT, email VARCHAR, full_name VARCHAR) AS $$
+            BEGIN
+                RETURN QUERY
+                SELECT a.id, a.email, a.full_name
+                FROM account a
+                WHERE a.email = p_email;
+            END;
+            $$ LANGUAGE plpgsql;
+        </createProcedure>
+    </changeSet>
+    ```
+
+    From an external file:
+
+    ```xml
+    <changeSet id="29" author="alice" runOnChange="true">
+        <createProcedure path="procedures/get_account_by_email.sql"
+                         relativeToChangelogFile="true"
+                         dbms="postgresql"/>
+    </changeSet>
+    ```
+
+    | Parameter | Required | Description |
+    |---|---|---|
+    | `procedureName` | No | Name (informational; the body defines the actual name) |
+    | `path` | No | Path to an external `.sql` file |
+    | `relativeToChangelogFile` | No | Resolve `path` relative to the changelog file |
+    | `dbms` | No | Comma-separated list of databases this changeset applies to |
+    | `encoding` | No | File encoding when loading from `path` |
+
+    <Tip>
+      Use `runOnChange="true"` on the changeset so that Liquibase re-applies the procedure whenever the body changes.
+    </Tip>
+
+    ---
+
+    ### dropProcedure
+
+    Drops a stored procedure.
+
+    ```xml
+    <changeSet id="30" author="alice">
+        <dropProcedure procedureName="get_account_by_email"
+                       schemaName="public"/>
+    </changeSet>
+    ```
+
+  </Accordion>
+
+</AccordionGroup>

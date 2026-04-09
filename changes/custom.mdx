@@ -1,0 +1,303 @@
+---
+title: "Custom change types"
+description: "How to create your own Liquibase change types in Java using CustomSqlChange, CustomTaskChange, and the customChange XML tag."
+---
+
+When the built-in change types don't cover your use case, Liquibase lets you delegate to any Java class on the classpath via the `customChange` tag. Your class implements one of the provided interfaces, and Liquibase calls it at migration time exactly as it would any built-in change type.
+
+## The `customChange` tag
+
+Reference your class with the `class` attribute. Pass configuration values as `<param>` child elements.
+
+```xml
+<changeSet id="200" author="alice">
+    <customChange class="com.example.migration.EncryptEmailsChange">
+        <param name="tableName" value="account"/>
+        <param name="columnName" value="email"/>
+        <param name="algorithm" value="AES-256"/>
+    </customChange>
+</changeSet>
+```
+
+Liquibase instantiates the class, calls setter methods matching each `<param>` name, invokes `setUp()`, runs the change, and logs the confirmation message returned by `getConfirmationMessage()`.
+
+---
+
+## The `CustomChange` interface
+
+Every custom change class must implement `liquibase.change.custom.CustomChange`. This is the base interface — you will also implement either `CustomSqlChange` or `CustomTaskChange` depending on your approach.
+
+```java
+package liquibase.change.custom;
+
+import liquibase.database.Database;
+import liquibase.exception.SetupException;
+import liquibase.exception.ValidationErrors;
+import liquibase.resource.ResourceAccessor;
+
+public interface CustomChange {
+
+    /**
+     * Message logged after the change is applied successfully.
+     */
+    String getConfirmationMessage();
+
+    /**
+     * Called after all properties are set. Use this for validation or
+     * expensive one-time setup. Throw SetupException to abort.
+     */
+    void setUp() throws SetupException;
+
+    /**
+     * Gives the change access to classpath resources bundled with the changelog.
+     */
+    void setFileOpener(ResourceAccessor resourceAccessor);
+
+    /**
+     * Validate parameters before execution.
+     */
+    ValidationErrors validate(Database database);
+}
+```
+
+---
+
+## `CustomSqlChange` — generate SQL statements
+
+Implement `CustomSqlChange` when your change can be expressed as SQL. This is the **preferred** approach because the generated SQL can be inspected with `liquibase update-sql` and saved to a file.
+
+```java
+package com.example.migration;
+
+import liquibase.change.custom.CustomSqlChange;
+import liquibase.database.Database;
+import liquibase.exception.CustomChangeException;
+import liquibase.exception.SetupException;
+import liquibase.exception.ValidationErrors;
+import liquibase.resource.ResourceAccessor;
+import liquibase.statement.SqlStatement;
+import liquibase.statement.core.RawSqlStatement;
+
+public class EncryptEmailsChange implements CustomSqlChange {
+
+    private String tableName;
+    private String columnName;
+    private String algorithm;
+
+    // Liquibase calls these setters to inject <param> values.
+    public void setTableName(String tableName)   { this.tableName = tableName; }
+    public void setColumnName(String columnName) { this.columnName = columnName; }
+    public void setAlgorithm(String algorithm)   { this.algorithm = algorithm; }
+
+    @Override
+    public SqlStatement[] generateStatements(Database database) throws CustomChangeException {
+        String sql = String.format(
+            "UPDATE %s SET %s = encrypt_column(%s, '%s')",
+            tableName, columnName, columnName, algorithm
+        );
+        return new SqlStatement[]{ new RawSqlStatement(sql) };
+    }
+
+    @Override
+    public String getConfirmationMessage() {
+        return String.format("Encrypted column %s.%s with %s", tableName, columnName, algorithm);
+    }
+
+    @Override
+    public void setUp() throws SetupException {
+        if (tableName == null || columnName == null) {
+            throw new SetupException("tableName and columnName are required");
+        }
+    }
+
+    @Override
+    public void setFileOpener(ResourceAccessor resourceAccessor) {
+        // Store if you need to read files from the classpath.
+    }
+
+    @Override
+    public ValidationErrors validate(Database database) {
+        ValidationErrors errors = new ValidationErrors();
+        if (tableName == null) errors.addError("tableName is required");
+        if (columnName == null) errors.addError("columnName is required");
+        return errors;
+    }
+}
+```
+
+### Supporting rollback for `CustomSqlChange`
+
+Implement `CustomSqlRollback` alongside `CustomSqlChange` to provide rollback SQL:
+
+```java
+import liquibase.change.custom.CustomSqlRollback;
+import liquibase.exception.RollbackImpossibleException;
+
+public class EncryptEmailsChange implements CustomSqlChange, CustomSqlRollback {
+
+    // ... existing implementation ...
+
+    @Override
+    public SqlStatement[] generateRollbackStatements(Database database)
+            throws CustomChangeException, RollbackImpossibleException {
+        String sql = String.format(
+            "UPDATE %s SET %s = decrypt_column(%s, '%s')",
+            tableName, columnName, columnName, algorithm
+        );
+        return new SqlStatement[]{ new RawSqlStatement(sql) };
+    }
+}
+```
+
+---
+
+## `CustomTaskChange` — arbitrary Java logic
+
+Implement `CustomTaskChange` when your change must execute non-SQL logic: calling an API, transforming files, sending notifications, or any other side effect.
+
+```java
+package com.example.migration;
+
+import liquibase.change.custom.CustomTaskChange;
+import liquibase.database.Database;
+import liquibase.exception.CustomChangeException;
+import liquibase.exception.SetupException;
+import liquibase.exception.ValidationErrors;
+import liquibase.resource.ResourceAccessor;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+
+public class NotifyUsersChange implements CustomTaskChange {
+
+    private String notificationEndpoint;
+
+    public void setNotificationEndpoint(String endpoint) {
+        this.notificationEndpoint = endpoint;
+    }
+
+    @Override
+    public void execute(Database database) throws CustomChangeException {
+        try {
+            // Access the underlying JDBC connection if needed.
+            Connection conn = ((liquibase.database.jvm.JdbcConnection)
+                database.getConnection()).getUnderlyingConnection();
+
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT email FROM account WHERE notify_pending = true");
+                 ResultSet rs = ps.executeQuery()) {
+
+                while (rs.next()) {
+                    sendNotification(rs.getString("email"));
+                }
+            }
+        } catch (Exception e) {
+            throw new CustomChangeException("Failed to send notifications", e);
+        }
+    }
+
+    private void sendNotification(String email) {
+        // HTTP call to notificationEndpoint ...
+    }
+
+    @Override
+    public String getConfirmationMessage() {
+        return "Pending notifications dispatched via " + notificationEndpoint;
+    }
+
+    @Override
+    public void setUp() throws SetupException {}
+
+    @Override
+    public void setFileOpener(ResourceAccessor resourceAccessor) {}
+
+    @Override
+    public ValidationErrors validate(Database database) {
+        return new ValidationErrors();
+    }
+}
+```
+
+### Supporting rollback for `CustomTaskChange`
+
+Implement `CustomTaskRollback` to provide rollback logic:
+
+```java
+import liquibase.change.custom.CustomTaskRollback;
+import liquibase.exception.RollbackImpossibleException;
+
+public class NotifyUsersChange implements CustomTaskChange, CustomTaskRollback {
+
+    // ... existing implementation ...
+
+    @Override
+    public void rollback(Database database)
+            throws CustomChangeException, RollbackImpossibleException {
+        // Rollback is not meaningful for notifications.
+        throw new RollbackImpossibleException("Cannot roll back notification dispatch");
+    }
+}
+```
+
+---
+
+## The `CustomChangeWrapper` mechanism
+
+Liquibase handles the `customChange` XML tag through the `CustomChangeWrapper` class (`liquibase.change.custom.CustomChangeWrapper`). It acts as a bridge between the standard change pipeline and your custom class:
+
+1. **Class loading** — `CustomChangeWrapper` loads your class by name using the current classloader. If the class cannot be found, Liquibase logs a warning and the changeset fails.
+2. **Parameter injection** — Each `<param name="x" value="y"/>` element calls the setter `setX("y")` on your class via reflection.
+3. **Delegation** — After calling `setUp()`, the wrapper delegates `generateStatements()` to your `CustomSqlChange.generateStatements()` or wraps your `CustomTaskChange.execute()` in an equivalent `SqlStatement`.
+4. **Checksum** — The wrapper is annotated `generateStatementsVolatile = true`, so Liquibase marks custom change statements as volatile and never caches them.
+
+The full class path is:
+
+```
+liquibase.change.custom.CustomChangeWrapper
+  → liquibase.change.custom.CustomSqlChange  (generates SQL)
+  → liquibase.change.custom.CustomTaskChange (executes Java logic)
+  → liquibase.change.custom.CustomSqlRollback   (optional rollback SQL)
+  → liquibase.change.custom.CustomTaskRollback  (optional rollback task)
+```
+
+---
+
+## Packaging and deployment
+
+<Steps>
+  <Step title="Compile and package">
+    Compile your change class and package it into a JAR. The JAR must be on the Liquibase classpath at migration time.
+  </Step>
+  <Step title="Add to the classpath">
+    **CLI**: Place the JAR in the `liquibase/lib/` directory or pass `--classpath=path/to/your.jar`.
+
+    **Maven**: Add the JAR as a `<dependency>` of the `liquibase-maven-plugin` in your `pom.xml`.
+
+    **Spring Boot**: Add the JAR as a regular project dependency — Spring Boot auto-configures the Liquibase classpath.
+  </Step>
+  <Step title="Reference in the changelog">
+    Use the fully qualified class name in the `class` attribute of `<customChange>`.
+
+    ```xml
+    <customChange class="com.example.migration.EncryptEmailsChange">
+        <param name="tableName" value="account"/>
+        <param name="columnName" value="email"/>
+        <param name="algorithm" value="AES-256"/>
+    </customChange>
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Interface summary
+
+| Interface | Package | Purpose |
+|---|---|---|
+| `CustomChange` | `liquibase.change.custom` | Base interface all custom changes must implement |
+| `CustomSqlChange` | `liquibase.change.custom` | Generates SQL `SqlStatement[]` for execution or dry-run |
+| `CustomTaskChange` | `liquibase.change.custom` | Executes arbitrary Java logic against the `Database` |
+| `CustomSqlRollback` | `liquibase.change.custom` | Provides rollback SQL for a `CustomSqlChange` |
+| `CustomTaskRollback` | `liquibase.change.custom` | Provides rollback logic for a `CustomTaskChange` |
+| `CustomChangeWrapper` | `liquibase.change.custom` | Internal Liquibase adapter — do not implement directly |

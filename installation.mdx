@@ -1,0 +1,312 @@
+---
+title: "Installation"
+description: "Install Liquibase using the CLI installer, Maven, Gradle, Docker, or as a Java library dependency."
+---
+
+## System requirements
+
+- **Java 17 or later** — Liquibase is a Java application. The JDK or JRE must be installed and `java` must be available on your `PATH`. Liquibase is compiled with `maven.compiler.source=17` and `maven.compiler.target=17`.
+- A supported relational database and its JDBC driver (not required for the H2 quickstart example, which bundles its own driver).
+
+<Tabs>
+  <Tab title="CLI installer">
+    The CLI installer is the quickest way to get Liquibase running as a standalone command-line tool.
+
+    **Download**
+
+    Go to the [Liquibase download page](https://www.liquibase.com/download-community) and download the installer for your platform, or grab the latest release directly from GitHub:
+
+    - **Linux / macOS:** `liquibase-<version>.tar.gz`
+    - **Windows:** `liquibase-<version>.zip`
+
+    Nightly builds are published automatically at:
+
+    ```
+    https://github.com/liquibase/liquibase/releases/tag/nightly
+    ```
+
+    Download `liquibase-nightly.tar.gz` (Linux/macOS) or `liquibase-nightly.zip` (Windows).
+
+    **Install**
+
+    Extract the archive to a directory of your choice, then add that directory to your `PATH`.
+
+    ```bash Linux / macOS
+    tar -xzf liquibase-<version>.tar.gz -C /opt/liquibase
+    export PATH=$PATH:/opt/liquibase
+    ```
+
+    ```powershell Windows (PowerShell)
+    Expand-Archive -Path liquibase-<version>.zip -DestinationPath C:\liquibase
+    $env:PATH += ";C:\liquibase"
+    ```
+
+    For a permanent `PATH` change on macOS/Linux, add the `export` line to your shell profile (`~/.bashrc`, `~/.zshrc`, etc.).
+
+    **Verify**
+
+    Confirm the installation by running:
+
+    ```bash
+    liquibase --version
+    ```
+
+    You should see output like:
+
+    ```
+    Starting Liquibase at ...
+    Liquibase Version: 5.0.2
+    Liquibase Open Source 5.0.2 by Liquibase
+    ```
+  </Tab>
+
+  <Tab title="Maven">
+    Use the Liquibase Maven plugin to run migrations as part of your Maven build lifecycle.
+
+    **Plugin configuration**
+
+    Add the plugin to your `pom.xml`:
+
+    ```xml pom.xml
+    <build>
+      <plugins>
+        <plugin>
+          <groupId>org.liquibase</groupId>
+          <artifactId>liquibase-maven-plugin</artifactId>
+          <version>5.0.2</version>
+          <configuration>
+            <changeLogFile>src/main/resources/db/changelog/db.changelog-master.xml</changeLogFile>
+            <url>jdbc:postgresql://localhost:5432/mydb</url>
+            <username>myuser</username>
+            <password>mypassword</password>
+          </configuration>
+        </plugin>
+      </plugins>
+    </build>
+    ```
+
+    **Run an update**
+
+    ```bash
+    mvn liquibase:update
+    ```
+
+    **Java library dependency**
+
+    To use Liquibase programmatically in your Java application, add `liquibase-core` as a dependency:
+
+    ```xml pom.xml
+    <dependency>
+      <groupId>org.liquibase</groupId>
+      <artifactId>liquibase-core</artifactId>
+      <version>5.0.2</version>
+    </dependency>
+    ```
+
+    Maven coordinates: `org.liquibase:liquibase-core`
+
+    <Tip>
+      If you are using Spring Boot, add `spring-boot-starter-data-jpa` alongside `liquibase-core`. Spring Boot auto-configures Liquibase and runs migrations on startup when it detects `liquibase-core` on the classpath.
+    </Tip>
+  </Tab>
+
+  <Tab title="Gradle">
+    Use the Liquibase Gradle plugin to run migrations from your Gradle build.
+
+    **Plugin configuration**
+
+    Apply the plugin in your `build.gradle`:
+
+    ```groovy build.gradle
+    plugins {
+        id 'org.liquibase.gradle' version '2.2.0'
+    }
+
+    liquibase {
+        activities {
+            main {
+                changelogFile 'src/main/resources/db/changelog/db.changelog-master.xml'
+                url 'jdbc:postgresql://localhost:5432/mydb'
+                username 'myuser'
+                password 'mypassword'
+            }
+        }
+        runList = 'main'
+    }
+    ```
+
+    **Run an update**
+
+    ```bash
+    ./gradlew update
+    ```
+
+    **Java library dependency**
+
+    To use Liquibase programmatically, add `liquibase-core` to your dependencies:
+
+    ```groovy build.gradle
+    dependencies {
+        implementation 'org.liquibase:liquibase-core:5.0.2'
+    }
+    ```
+  </Tab>
+
+  <Tab title="Docker">
+    Liquibase publishes an official Docker image. Use it to run migrations in containerized environments without installing Java locally.
+
+    **Pull the image**
+
+    ```bash
+    docker pull liquibase/liquibase:latest
+    ```
+
+    **Run liquibase update**
+
+    Mount your changelog directory into the container and pass connection parameters as environment variables or command-line arguments:
+
+    ```bash
+    docker run --rm \
+      -v $(pwd)/changelog:/liquibase/changelog \
+      liquibase/liquibase:latest \
+      --changelog-file=changelog/db.changelog-master.xml \
+      --url=jdbc:postgresql://host.docker.internal:5432/mydb \
+      --username=myuser \
+      --password=mypassword \
+      update
+    ```
+
+    <Note>
+      Use `host.docker.internal` to connect from a container to a database running on your local machine. In Docker Compose, use the service name instead.
+    </Note>
+
+    **Docker Compose example**
+
+    ```yaml docker-compose.yml
+    services:
+      liquibase:
+        image: liquibase/liquibase:latest
+        volumes:
+          - ./changelog:/liquibase/changelog
+        command: >
+          --changelog-file=changelog/db.changelog-master.xml
+          --url=jdbc:postgresql://db:5432/mydb
+          --username=myuser
+          --password=mypassword
+          update
+        depends_on:
+          - db
+
+      db:
+        image: postgres:16
+        environment:
+          POSTGRES_DB: mydb
+          POSTGRES_USER: myuser
+          POSTGRES_PASSWORD: mypassword
+    ```
+
+    **Verify the image**
+
+    ```bash
+    docker run --rm liquibase/liquibase:latest --version
+    ```
+  </Tab>
+
+  <Tab title="Java library">
+    Use Liquibase programmatically in your Java application via the `Liquibase` facade class.
+
+    **Add the dependency**
+
+    <CodeGroup>
+
+    ```xml Maven (pom.xml)
+    <dependency>
+      <groupId>org.liquibase</groupId>
+      <artifactId>liquibase-core</artifactId>
+      <version>5.0.2</version>
+    </dependency>
+    ```
+
+    ```groovy Gradle (build.gradle)
+    dependencies {
+        implementation 'org.liquibase:liquibase-core:5.0.2'
+    }
+    ```
+
+    </CodeGroup>
+
+    **Basic usage**
+
+    The `Liquibase` class is the primary facade for all Liquibase operations. Instantiate it with a changelog file path, a `ResourceAccessor`, and a `Database` connection, then call `update()`:
+
+    ```java
+    import liquibase.Liquibase;
+    import liquibase.database.Database;
+    import liquibase.database.DatabaseFactory;
+    import liquibase.database.jvm.JdbcConnection;
+    import liquibase.resource.ClassLoaderResourceAccessor;
+
+    import java.sql.Connection;
+    import java.sql.DriverManager;
+
+    Connection conn = DriverManager.getConnection(
+        "jdbc:postgresql://localhost:5432/mydb", "myuser", "mypassword");
+
+    Database database = DatabaseFactory.getInstance()
+        .findCorrectDatabaseImplementation(new JdbcConnection(conn));
+
+    try (Liquibase liquibase = new Liquibase(
+            "db/changelog/db.changelog-master.xml",
+            new ClassLoaderResourceAccessor(),
+            database)) {
+
+        liquibase.update();
+    }
+    ```
+
+    The `Liquibase` constructor accepts the changelog file as a path resolvable by the provided `ResourceAccessor`. Windows-style backslash separators are normalized to forward slashes automatically.
+
+    <Warning>
+      Always close the `Liquibase` instance (or use try-with-resources) to release the database connection and any locks held by the `DATABASECHANGELOGLOCK` table.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Verify your installation
+
+After installing via any method, confirm that Liquibase is working:
+
+```bash
+liquibase --version
+```
+
+Expected output (version number may differ):
+
+```
+Starting Liquibase at ...
+Liquibase Version: 5.0.2
+Liquibase Open Source 5.0.2 by Liquibase
+```
+
+If you see a `command not found` error, check that the Liquibase install directory is on your `PATH` and that Java 17+ is installed:
+
+```bash
+java -version
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Apply your first migration using the built-in H2 example.
+  </Card>
+  <Card title="What is Liquibase" icon="book" href="/introduction">
+    Learn the core concepts: changelogs, changesets, and the DATABASECHANGELOG table.
+  </Card>
+  <Card title="Maven integration" icon="leaf" href="/integrations/maven">
+    Full reference for the Liquibase Maven plugin — goals, configuration, and CI usage.
+  </Card>
+  <Card title="Spring Boot integration" icon="leaf" href="/integrations/spring-boot">
+    Auto-run migrations on application startup with the SpringLiquibase bean.
+  </Card>
+</CardGroup>

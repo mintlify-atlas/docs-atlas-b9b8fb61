@@ -1,0 +1,283 @@
+---
+title: "Changelogs"
+description: "The changelog is the master file that records every database change Liquibase applies. It lists changesets in order and tracks which ones have already run."
+---
+
+A **changelog** is the entry point for every Liquibase migration. It is a file (XML, YAML, JSON, or SQL) that contains an ordered list of [changesets](/concepts/changesets) — discrete units of change to apply to your database.
+
+When you run `liquibase update`, Liquibase reads the changelog, consults the [DATABASECHANGELOG](#the-databasechangelog-tracking-table) table to determine which changesets have already been applied, and runs only those that are new.
+
+## Changelog formats
+
+Liquibase supports four file formats. All formats are equivalent in capability; choose the one that fits your team's workflow.
+
+<CodeGroup>
+
+```xml db/changelog/db.changelog-root.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="1" author="alice">
+        <createTable tableName="users">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="email" type="VARCHAR(255)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP"/>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>
+```
+
+```yaml db/changelog/db.changelog-root.yaml
+databaseChangeLog:
+  - changeSet:
+      id: "1"
+      author: alice
+      changes:
+        - createTable:
+            tableName: users
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: email
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+```
+
+```json db/changelog/db.changelog-root.json
+{
+  "databaseChangeLog": [
+    {
+      "changeSet": {
+        "id": "1",
+        "author": "alice",
+        "changes": [
+          {
+            "createTable": {
+              "tableName": "users",
+              "columns": [
+                {
+                  "column": {
+                    "name": "id",
+                    "type": "BIGINT",
+                    "autoIncrement": true,
+                    "constraints": {
+                      "primaryKey": true,
+                      "nullable": false
+                    }
+                  }
+                },
+                {
+                  "column": {
+                    "name": "email",
+                    "type": "VARCHAR(255)",
+                    "constraints": {
+                      "nullable": false,
+                      "unique": true
+                    }
+                  }
+                },
+                {
+                  "column": {
+                    "name": "created_at",
+                    "type": "TIMESTAMP"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+```sql db/changelog/db.changelog-root.sql
+--liquibase formatted sql
+
+--changeset alice:1
+CREATE TABLE users (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    email      VARCHAR(255) NOT NULL UNIQUE,
+    created_at TIMESTAMP,
+    CONSTRAINT pk_users PRIMARY KEY (id)
+);
+```
+
+</CodeGroup>
+
+<Note>
+The SQL format requires the `--liquibase formatted sql` header at the top of the file. Each changeset begins with a `--changeset author:id` comment.
+</Note>
+
+## Splitting changelogs across files
+
+Large projects benefit from splitting their changelog into many smaller files. Liquibase provides two tags for this: `include` and `includeAll`.
+
+### `include` — reference a single file
+
+Use `include` to reference a specific changelog file. The path is resolved relative to the root changelog unless `relativeToChangelogFile="true"` is set.
+
+```xml db/changelog/db.changelog-root.xml
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <include file="db/changelog/changes/001-create-users.xml"/>
+    <include file="db/changelog/changes/002-create-orders.xml"/>
+    <include file="db/changelog/changes/003-add-indexes.xml"/>
+
+</databaseChangeLog>
+```
+
+| Attribute | Description |
+|---|---|
+| `file` | Path to the changelog file to include. |
+| `relativeToChangelogFile` | When `true`, resolves the path relative to the including file rather than the classpath root. Defaults to `false`. |
+| `context` | Apply a context filter to all changesets in the included file. |
+| `labels` | Apply a label filter to all changesets in the included file. |
+| `ignore` | When `true`, the included file is skipped entirely. Defaults to `false`. |
+| `errorIfMissing` | When `true` (the default), Liquibase throws an error if the file does not exist. |
+
+### `includeAll` — reference all files in a directory
+
+Use `includeAll` to automatically include every changelog file found in a directory. Files are processed in alphabetical order by default.
+
+```xml db/changelog/db.changelog-root.xml
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <includeAll path="db/changelog/changes/"
+                relativeToChangelogFile="true"
+                endsWithFilter=".xml"
+                minDepth="1"
+                maxDepth="1"/>
+
+</databaseChangeLog>
+```
+
+| Attribute | Description |
+|---|---|
+| `path` | Directory to scan for changelog files. |
+| `relativeToChangelogFile` | Resolves `path` relative to the including file. Defaults to `false`. |
+| `endsWithFilter` | Only include files whose names end with this string (e.g., `.xml`, `.sql`). |
+| `filter` / `resourceFilter` | Fully-qualified class name of a `ChangeLogFilter` implementation for custom inclusion logic. |
+| `resourceComparator` | Fully-qualified class name of a `Comparator<String>` to control file ordering. |
+| `minDepth` | Minimum directory depth to scan. Defaults to `1`. |
+| `maxDepth` | Maximum directory depth to scan. Defaults to `Integer.MAX_VALUE`. |
+| `context` | Apply a context filter to all included changesets. |
+| `labels` | Apply a label filter to all included changesets. |
+| `ignore` | Skip this `includeAll` block. Defaults to `false`. |
+| `errorIfMissingOrEmpty` | Throw an error if the directory does not exist or contains no matching files. Defaults to `true`. |
+
+<Warning>
+Files loaded by `includeAll` are sorted alphabetically. Use numeric prefixes such as `001-`, `002-` to guarantee a deterministic execution order.
+</Warning>
+
+## The DATABASECHANGELOG tracking table
+
+Every time Liquibase applies a changeset, it records the execution in the **DATABASECHANGELOG** table. This table is created automatically in your target database on the first run.
+
+| Column | Type | Description |
+|---|---|---|
+| `ID` | VARCHAR | The `id` attribute from the changeset. |
+| `AUTHOR` | VARCHAR | The `author` attribute from the changeset. |
+| `FILENAME` | VARCHAR | The logical file path of the changelog that contains the changeset. |
+| `DATEEXECUTED` | DATETIME | Timestamp when the changeset was applied. |
+| `ORDEREXECUTED` | INT | Incrementing integer preserving execution order. |
+| `EXECTYPE` | VARCHAR | Result: `EXECUTED`, `FAILED`, `SKIPPED`, `RERAN`, or `MARK_RAN`. |
+| `MD5SUM` | VARCHAR | Checksum of the changeset content at the time it ran. |
+| `DESCRIPTION` | VARCHAR | Human-readable summary of the change types in the changeset. |
+| `COMMENTS` | VARCHAR | Value of the changeset's `<comment>` element. |
+| `TAG` | VARCHAR | Value set by the `tagDatabase` change type. |
+| `LIQUIBASE` | VARCHAR | Liquibase version that executed the changeset. |
+| `CONTEXTS` | VARCHAR | Context filter active when the changeset ran. |
+| `LABELS` | VARCHAR | Labels active when the changeset ran. |
+| `DEPLOYMENT_ID` | VARCHAR | Identifier shared by all changesets applied in the same `update` run. |
+
+Liquibase also creates a **DATABASECHANGELOGLOCK** table to prevent concurrent migrations from running simultaneously.
+
+## Changelog parameters and properties
+
+You can define parameters in the changelog and reference them as `${parameterName}` in changeset SQL and attributes. This avoids hardcoding environment-specific values.
+
+### Defining properties in the changelog
+
+```xml db/changelog/db.changelog-root.xml
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Inline property -->
+    <property name="schema.name" value="public"/>
+
+    <!-- Property sourced from an external file -->
+    <property file="liquibase.properties"/>
+
+    <!-- Property scoped to a specific context -->
+    <property name="table.prefix" value="dev_" context="dev"/>
+    <property name="table.prefix" value=""      context="prod"/>
+
+    <changeSet id="1" author="alice">
+        <createTable tableName="${table.prefix}users"
+                     schemaName="${schema.name}">
+            <column name="id" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>
+```
+
+| Attribute | Description |
+|---|---|
+| `name` | Parameter name, referenced as `${name}`. |
+| `value` | Parameter value. |
+| `file` | Path to a `.properties` file containing `name=value` pairs. |
+| `context` | Restricts the property to changesets matching this context. |
+| `labels` | Restricts the property to changesets matching these labels. |
+| `dbms` | Restricts the property to a specific database type. |
+| `global` | When `true` (default), the property is visible to all included changelogs. |
+
+### Passing properties at runtime
+
+You can also supply property values from the command line or `liquibase.properties` without modifying the changelog file:
+
+```bash
+liquibase update \
+  --changelog-file=db/changelog/db.changelog-root.xml \
+  -Dschema.name=myschema \
+  -Dtable.prefix=v2_
+```
+
+<Tip>
+Properties defined closer to the changeset — for example, inline in the changelog — take precedence over properties passed at runtime. Use `global="false"` on a property to restrict it to the current changelog file only.
+</Tip>

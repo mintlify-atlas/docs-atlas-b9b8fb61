@@ -1,0 +1,566 @@
+---
+title: "Utility commands"
+description: "Maintenance, inspection, validation, tagging, lock management, and sync commands for Liquibase. Covers status, history, validate, tag, listLocks, changelogSync, clearChecksums, dropAll, and more."
+---
+
+Utility commands handle operational tasks outside of deploying or reverting changesets: inspecting deployment state, managing database locks, syncing the changelog table, validating changelogs, and performing maintenance.
+
+---
+
+## Status and inspection
+
+### status
+
+Lists all changesets in the changelog that have not yet been deployed to the target database.
+
+**Command name (source):** `StatusCommandStep.COMMAND_NAME = {"status"}`  
+**Short description:** "Generate a list of pending changesets."
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the root changelog file.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL for the target database.
+</ParamField>
+
+<ParamField path="--verbose" type="boolean" default="true">
+  When `true`, lists each pending changeset. Set to `false` to show only the count.
+</ParamField>
+
+```bash
+liquibase status \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+**Sample output (pending changesets exist):**
+
+```text
+3 changesets have not been applied to dbuser@jdbc:postgresql://localhost:5432/mydb
+     changelog.xml::13::alice
+     changelog.xml::14::alice
+     changelog.xml::15::bob
+```
+
+**Sample output (up to date):**
+
+```text
+dbuser@jdbc:postgresql://localhost:5432/mydb is up to date
+```
+
+---
+
+### history
+
+Lists all deployed changesets and their deployment IDs from the `DATABASECHANGELOG` table.
+
+**Command name (source):** `HistoryCommandStep.COMMAND_NAME = {"history"}`  
+**Short description:** "List all deployed changesets and their deployment ID."
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL for the target database.
+</ParamField>
+
+<ParamField path="--format" type="string" default="TABULAR">
+  Output format. Accepts `TABULAR` (default) or `TEXT`.
+</ParamField>
+
+<ParamField path="--show-tags" type="boolean" default="false">
+  When `true`, filters the output to show only tagged changesets.
+</ParamField>
+
+<ParamField path="--tag-filter" type="string">
+  Comma-separated list of tag names. Only changesets with a matching tag are shown.
+</ParamField>
+
+```bash
+liquibase history \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+**Sample output (TABULAR format):**
+
+```text
+Liquibase History for jdbc:postgresql://localhost:5432/mydb
+
+Deployment ID   | Update Date         | Changelog Path  | Author | ID  | Tag
+----------------|---------------------|-----------------|--------|-----|--------
+1744200000001   | 4/9/26, 10:00 AM    | changelog.xml   | alice  | 1   |
+1744200000001   | 4/9/26, 10:00 AM    | changelog.xml   | alice  | 2   |
+1744200000002   | 4/9/26, 11:00 AM    | changelog.xml   | bob    | 3   | v1.0.0
+```
+
+---
+
+### unexpectedChangeSets
+
+Lists changesets recorded in the `DATABASECHANGELOG` table that are not present in the current changelog. These are changesets that were previously deployed but whose source has since been removed.
+
+**Command name (source):** `UnexpectedChangesetsCommandStep.COMMAND_NAME = {"unexpectedChangesets"}`  
+**Short description:** "Generate a list of changesets that have been executed but are not in the current changelog."
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the root changelog file to compare against.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL.
+</ParamField>
+
+<ParamField path="--verbose" type="boolean" default="false">
+  When `true`, lists each unexpected changeset individually.
+</ParamField>
+
+```bash
+liquibase unexpectedChangeSets \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --verbose=true
+```
+
+**Sample output:**
+
+```text
+2 unexpected changes were found in dbuser@jdbc:postgresql://localhost:5432/mydb
+     changelog.xml::old-table-drop::legacy
+     changelog.xml::hotfix-99::ops
+```
+
+---
+
+## Validation
+
+### validate
+
+Parses and validates the changelog file for syntax errors, duplicate changeset IDs, and checksum issues — without connecting to or modifying the database.
+
+**Command name (source):** `ValidateCommandStep.COMMAND_NAME = {"validate"}`  
+**Short description:** "Validate the changelog for errors."
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the root changelog file to validate.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL (used to check checksums against the `DATABASECHANGELOG` table).
+</ParamField>
+
+```bash
+liquibase validate \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+**Sample output (no errors):**
+
+```text
+No validation errors found.
+```
+
+If errors are found, Liquibase prints each issue with the changeset identifier and exits with a non-zero status code.
+
+---
+
+### calculateChecksum
+
+Computes and prints the checksum for a specific changeset. Useful for diagnosing `DATABASECHANGELOG` checksum mismatches.
+
+**Command name (source):** `CalculateChecksumCommandStep.COMMAND_NAME = {"calculateChecksum"}`  
+**Short description:** "Calculates and prints a checksum for the changeset."
+
+You can identify the changeset using either the composite identifier or individual parameters.
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the root changelog file.
+</ParamField>
+
+<ParamField path="--changeset-identifier" type="string">
+  Composite identifier in the form `filepath::id::author`. Cannot be used with the individual parameters below.
+</ParamField>
+
+<ParamField path="--changeset-path" type="string">
+  Path of the changelog file containing the changeset.
+</ParamField>
+
+<ParamField path="--changeset-id" type="string">
+  ID attribute of the changeset.
+</ParamField>
+
+<ParamField path="--changeset-author" type="string">
+  Author attribute of the changeset.
+</ParamField>
+
+**Using the composite identifier:**
+
+```bash
+liquibase calculateChecksum \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --changeset-identifier="changelog.xml::5::alice"
+```
+
+**Using individual parameters:**
+
+```bash
+liquibase calculateChecksum \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --changeset-path=changelog.xml \
+  --changeset-id=5 \
+  --changeset-author=alice
+```
+
+**Sample output:**
+
+```text
+8:d41f9c1a2b3c4d5e6f7890abcdef1234
+```
+
+---
+
+## Tagging
+
+### tag
+
+Stamps the most recently deployed changeset in `DATABASECHANGELOG` with the specified tag. Tags are used as reference points for `rollback` and `updateToTag`.
+
+**Command name (source):** `TagCommandStep.COMMAND_NAME = {"tag"}`  
+**Short description:** "Mark the current database state with the specified tag."
+
+<ParamField path="--tag" type="string" required>
+  The tag value to write to the `DATABASECHANGELOG` table.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL.
+</ParamField>
+
+```bash
+liquibase tag \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --tag=v2.0.0
+```
+
+**Sample output:**
+
+```text
+Successfully tagged dbuser@jdbc:postgresql://localhost:5432/mydb
+```
+
+---
+
+### tagExists
+
+Checks whether a given tag exists in the `DATABASECHANGELOG` table.
+
+**Command name (source):** `TagExistsCommandStep.COMMAND_NAME = {"tagExists"}`  
+**Short description:** "Verify the existence of the specified tag."
+
+<ParamField path="--tag" type="string" required>
+  The tag to check for.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL.
+</ParamField>
+
+```bash
+liquibase tagExists \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --tag=v2.0.0
+```
+
+**Sample output (tag found):**
+
+```text
+The tag 'v2.0.0' already exists in dbuser@jdbc:postgresql://localhost:5432/mydb
+```
+
+**Sample output (tag not found):**
+
+```text
+The tag 'v2.0.0' does not exist in dbuser@jdbc:postgresql://localhost:5432/mydb
+```
+
+---
+
+## Lock management
+
+Liquibase uses a lock table (`DATABASECHANGELOGLOCK`) to prevent concurrent deployments. In rare cases — such as a deployment process that was terminated unexpectedly — the lock may remain set, blocking future runs.
+
+### listLocks
+
+Displays the hostname, IP address, and timestamp of the current lock record.
+
+**Command name (source):** `ListLocksCommandStep.COMMAND_NAME = {"listLocks"}`  
+**Short description:** "List the hostname, IP address, and timestamp of the Liquibase lock record."
+
+```bash
+liquibase listLocks \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+**Sample output (lock held):**
+
+```text
+Database change log locks for dbuser@jdbc:postgresql://localhost:5432/mydb
+ - deploy-host (192.168.1.10) at Apr 9, 2026, 10:15:00 AM
+NOTE:  The lock time displayed is based on the database's configured time
+```
+
+**Sample output (no lock):**
+
+```text
+Database change log locks for dbuser@jdbc:postgresql://localhost:5432/mydb
+ - No locks
+```
+
+---
+
+### releaseLocks
+
+Forcibly removes the lock record from `DATABASECHANGELOGLOCK`.
+
+**Command name (source):** `ReleaseLocksCommandStep.COMMAND_NAME = {"releaseLocks"}`  
+**Short description:** "Remove the Liquibase lock record from the DATABASECHANGELOG table."
+
+<Warning>
+  Only use `releaseLocks` when you are certain no deployment is actively running. Releasing a lock while an update is in progress can lead to concurrent writes and data corruption.
+</Warning>
+
+```bash
+liquibase releaseLocks \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+**Sample output:**
+
+```text
+Successfully released all database change log locks for dbuser@jdbc:postgresql://localhost:5432/mydb
+```
+
+---
+
+## Sync
+
+Sync commands mark changesets as deployed in `DATABASECHANGELOG` without actually running them. This is typically used when onboarding an existing database that already has the schema applied.
+
+### changelogSync
+
+Marks all undeployed changesets in the changelog as executed.
+
+**Command name (source):** `ChangelogSyncCommandStep.COMMAND_NAME = {"changelogSync"}`  
+**Short description:** "Marks all changes as executed in the database."
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the root changelog.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL.
+</ParamField>
+
+```bash
+liquibase changelogSync \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+---
+
+### changelogSyncToTag
+
+Marks all undeployed changesets up to (and including) the specified tag as executed, without running them.
+
+**Command name (source):** `ChangelogSyncToTagCommandStep.COMMAND_NAME = {"changelogSyncToTag"}`  
+**Short description:** "Marks all undeployed changesets as executed, up to a tag."
+
+<ParamField path="--tag" type="string" required>
+  The tag to sync to.
+</ParamField>
+
+```bash
+liquibase changelogSyncToTag \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --tag=v1.0.0
+```
+
+---
+
+### changelogSyncSql
+
+Generates the SQL that `changelogSync` would execute (the `INSERT` statements into `DATABASECHANGELOG`), without applying them.
+
+**Command name (source):** `ChangelogSyncSqlCommandStep.COMMAND_NAME = {"changelogSyncSql"}`
+
+```bash
+liquibase changelogSyncSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --output-file=sync.sql
+```
+
+---
+
+## Maintenance
+
+### clearChecksums
+
+Nullifies the checksum column (`MD5SUM`) in all rows of `DATABASECHANGELOG`. Checksums are recalculated the next time `update` or `validate` runs.
+
+**Command name (source):** `ClearChecksumsCommandStep.COMMAND_NAME = {"clearChecksums"}`  
+**Short description:** "Clears all checksums and nullifies the MD5SUM column of the DATABASECHANGELOG table so that they will be re-computed on the next database update."
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL.
+</ParamField>
+
+```bash
+liquibase clearChecksums \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+**When to use this:** If you reformatted a changeset (whitespace, comments) and need to clear the stored checksum to prevent a validation error on the next deployment.
+
+<Warning>
+  After running `clearChecksums`, all checksums are recalculated from the changelog content on the next run. If changesets were intentionally modified, this will update their stored checksums. Make sure the current changelog state is authoritative before clearing.
+</Warning>
+
+---
+
+### dropAll
+
+Drops all database objects owned by the connected user. This is a destructive operation used in development and testing environments to reset a database to a clean state.
+
+**Command name (source):** `DropAllCommandStep.COMMAND_NAME = {"dropAll"}`  
+**Short description:** "Drop all database objects owned by the user."
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL.
+</ParamField>
+
+<ParamField path="--schemas" type="string">
+  Comma-separated list of schema names to drop objects from. Defaults to the connection's default schema.
+</ParamField>
+
+<ParamField path="--require-force" type="boolean" default="false">
+  When `true`, requires `--force=true` to be explicitly passed. Provides an extra safeguard against accidental drops.
+</ParamField>
+
+<ParamField path="--force" type="boolean" default="false">
+  Required when `--require-force=true`. Must be set to `true` to proceed with the drop.
+</ParamField>
+
+<Warning>
+  `dropAll` permanently deletes all objects in the target schemas. This cannot be undone. Never run this command against a production database. Use `--require-force=true` in environments where accidental execution is a risk.
+</Warning>
+
+```bash
+# Basic usage (no force guard)
+liquibase dropAll \
+  --url=jdbc:postgresql://localhost:5432/devdb \
+  --username=dbuser \
+  --password=secret
+
+# With the force guard enabled
+liquibase dropAll \
+  --url=jdbc:postgresql://localhost:5432/devdb \
+  --username=dbuser \
+  --password=secret \
+  --require-force=true \
+  --force=true
+```
+
+**Sample output:**
+
+```text
+All objects dropped from dbuser@jdbc:postgresql://localhost:5432/devdb
+```
+
+---
+
+### markNextChangeSetRan
+
+Marks the next undeployed changeset in the changelog as executed in `DATABASECHANGELOG` without actually running it. This is useful for skipping a single problematic changeset that you have applied manually.
+
+**Command name (source):** `MarkNextChangesetRanCommandStep.COMMAND_NAME = {"markNextChangesetRan"}`  
+**Short description:** "Marks the next change you apply as executed in your database."
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the root changelog.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL.
+</ParamField>
+
+```bash
+liquibase markNextChangeSetRan \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+---
+
+## Init
+
+### init project
+
+Creates a new Liquibase project structure with a sample changelog, properties file, and directory layout. This is the recommended starting point for new projects.
+
+```bash
+liquibase init project
+```
+
+You are prompted to confirm the project directory and file formats. To run non-interactively:
+
+```bash
+liquibase init project \
+  --project-dir=./myproject \
+  --changelog-file=changelog.xml \
+  --format=xml \
+  --project-default-changelog-file=changelog.xml
+```
+
+---
+
+### init copy
+
+Copies example Liquibase project files to a target directory. Useful for bootstrapping a project from the built-in defaults without the interactive prompts of `init project`.
+
+```bash
+liquibase init copy \
+  --project-dir=./myproject
+```

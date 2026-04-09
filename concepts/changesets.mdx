@@ -1,0 +1,354 @@
+---
+title: "Changesets"
+description: "A changeset is the smallest unit of change in Liquibase. Each changeset is uniquely identified, tracked in the database, and optionally rolled back."
+---
+
+A **changeset** is a single, atomic unit of database change inside a [changelog](/concepts/changelog). Liquibase tracks each changeset individually in the [DATABASECHANGELOG](/concepts/changelog#the-databasechangelog-tracking-table) table and runs each one exactly once by default.
+
+## Unique identity
+
+The combination of three attributes uniquely identifies a changeset:
+
+| Attribute | Source field | Description |
+|---|---|---|
+| `id` | `ChangeSet.id` | A string identifier — does not need to be numeric. |
+| `author` | `ChangeSet.author` | Typically a developer's username or team name. |
+| `file` | `ChangeSet.filePath` | The logical file path of the changelog that defines this changeset. |
+
+If Liquibase finds a changeset whose `(id, author, filePath)` triple already exists in DATABASECHANGELOG it skips it — unless `runAlways` or `runOnChange` is set.
+
+<Warning>
+Duplicate `(id, author, filePath)` combinations in the same changelog cause Liquibase to throw a validation error at startup. Keep IDs unique within a file, or use `author` to disambiguate across teams.
+</Warning>
+
+## Basic example
+
+<CodeGroup>
+
+```xml XML
+<changeSet id="20240101-create-accounts" author="bob">
+    <comment>Initial accounts table</comment>
+    <createTable tableName="accounts">
+        <column name="id"         type="BIGINT" autoIncrement="true">
+            <constraints primaryKey="true" nullable="false"/>
+        </column>
+        <column name="owner_id"   type="BIGINT">
+            <constraints nullable="false"/>
+        </column>
+        <column name="balance"    type="DECIMAL(19,4)" defaultValueNumeric="0"/>
+        <column name="created_at" type="TIMESTAMP"/>
+    </createTable>
+    <rollback>
+        <dropTable tableName="accounts"/>
+    </rollback>
+</changeSet>
+```
+
+```yaml YAML
+- changeSet:
+    id: "20240101-create-accounts"
+    author: bob
+    comment: Initial accounts table
+    changes:
+      - createTable:
+          tableName: accounts
+          columns:
+            - column:
+                name: id
+                type: BIGINT
+                autoIncrement: true
+                constraints:
+                  primaryKey: true
+                  nullable: false
+            - column:
+                name: owner_id
+                type: BIGINT
+                constraints:
+                  nullable: false
+            - column:
+                name: balance
+                type: DECIMAL(19,4)
+                defaultValueNumeric: 0
+            - column:
+                name: created_at
+                type: TIMESTAMP
+    rollback:
+      - dropTable:
+          tableName: accounts
+```
+
+</CodeGroup>
+
+## Changeset attributes
+
+<AccordionGroup>
+
+  <Accordion title="id">
+    **Type:** string — **Required**
+
+    The identifier for this changeset. The value is arbitrary — you can use a number, a timestamp, a slug, or anything that is meaningful to your team.
+
+    ```xml
+    <changeSet id="20240315-add-email-index" author="alice">
+    ```
+
+    Best practice is to use a timestamp prefix (`YYYYMMDD-`) or a sequential number to keep changesets in a predictable order and make the log easier to read.
+  </Accordion>
+
+  <Accordion title="author">
+    **Type:** string — **Required**
+
+    Identifies who wrote the changeset. Combined with `id` and file path to form the unique key stored in DATABASECHANGELOG.
+
+    ```xml
+    <changeSet id="42" author="carol">
+    ```
+
+    Use a consistent value per developer (e.g., GitHub username) so that IDs can be reused across team members without collision.
+  </Accordion>
+
+  <Accordion title="runAlways">
+    **Type:** boolean — **Default:** `false`
+
+    When `true`, the changeset runs on every `liquibase update` call, regardless of whether it has been applied before. Use this for changesets that refresh views, stored procedures, or data that must stay current.
+
+    ```xml
+    <changeSet id="refresh-reporting-view" author="alice" runAlways="true">
+        <createOrReplaceView viewName="v_monthly_report" replaceIfExists="true">
+            SELECT month, SUM(amount) AS total FROM orders GROUP BY month
+        </createOrReplaceView>
+    </changeSet>
+    ```
+
+    <Warning>
+    Setting `runAlways="true"` on a destructive operation like `dropTable` is dangerous. Reserve it for idempotent operations such as view refreshes or stored procedure replacements.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="runOnChange">
+    **Type:** boolean — **Default:** `false`
+
+    When `true`, the changeset re-runs if its content changes (i.e., if its [checksum](#the-checksum-mechanism) no longer matches what is stored in DATABASECHANGELOG). Unlike `runAlways`, this only triggers a re-run when you actually edit the changeset.
+
+    ```xml
+    <changeSet id="stored-proc-calculate-tax" author="bob" runOnChange="true">
+        <createProcedure>
+            CREATE OR REPLACE PROCEDURE calculate_tax(...)
+            ...
+        </createProcedure>
+    </changeSet>
+    ```
+  </Accordion>
+
+  <Accordion title="failOnError">
+    **Type:** boolean — **Default:** `true`
+
+    When `false`, Liquibase logs the error and continues to the next changeset instead of halting the migration if this changeset fails.
+
+    ```xml
+    <changeSet id="optional-index" author="alice" failOnError="false">
+        <createIndex indexName="idx_users_email" tableName="users">
+            <column name="email"/>
+        </createIndex>
+    </changeSet>
+    ```
+
+    Use `failOnError="false"` only for truly optional changes, such as creating an index that may already exist in some environments.
+  </Accordion>
+
+  <Accordion title="context / contextFilter">
+    **Type:** string — **Default:** runs in all contexts
+
+    Restricts the changeset to specific runtime contexts. Supports comma-separated values and boolean expressions. See [Contexts and Labels](/concepts/contexts-labels) for full syntax.
+
+    ```xml
+    <!-- Run only in dev and test environments -->
+    <changeSet id="seed-test-data" author="alice" context="dev,test">
+        <insert tableName="users">
+            <column name="email" value="test@example.com"/>
+        </insert>
+    </changeSet>
+    ```
+  </Accordion>
+
+  <Accordion title="labels">
+    **Type:** string — **Default:** runs regardless of labels
+
+    Associates tags with the changeset for flexible filtering at runtime. Supports expressions including `!`, `AND`, and `OR`. See [Contexts and Labels](/concepts/contexts-labels) for full syntax.
+
+    ```xml
+    <changeSet id="add-audit-columns" author="carol" labels="audit,compliance">
+        <addColumn tableName="orders">
+            <column name="created_by" type="VARCHAR(100)"/>
+            <column name="updated_by" type="VARCHAR(100)"/>
+        </addColumn>
+    </changeSet>
+    ```
+  </Accordion>
+
+  <Accordion title="dbms">
+    **Type:** string — **Default:** runs on all databases
+
+    Restricts the changeset to one or more database types. Use the database short name (e.g., `postgresql`, `mysql`, `oracle`, `mssql`, `h2`). Prefix with `!` to exclude a database.
+
+    ```xml
+    <!-- PostgreSQL-specific syntax -->
+    <changeSet id="add-jsonb-column" author="bob" dbms="postgresql">
+        <addColumn tableName="events">
+            <column name="payload" type="JSONB"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- Exclude Oracle -->
+    <changeSet id="add-auto-increment" author="bob" dbms="!oracle">
+        <addColumn tableName="orders">
+            <column name="id" type="BIGINT" autoIncrement="true"/>
+        </addColumn>
+    </changeSet>
+    ```
+  </Accordion>
+
+  <Accordion title="runInTransaction">
+    **Type:** boolean — **Default:** `true`
+
+    When `true`, the changeset is wrapped in a database transaction. Set to `false` for DDL statements that cannot run inside a transaction (some databases require this for operations like `CREATE INDEX CONCURRENTLY` in PostgreSQL).
+
+    ```xml
+    <changeSet id="concurrent-index" author="alice"
+               runInTransaction="false" dbms="postgresql">
+        <sql>CREATE INDEX CONCURRENTLY idx_orders_status ON orders(status)</sql>
+    </changeSet>
+    ```
+  </Accordion>
+
+  <Accordion title="runOrder">
+    **Type:** string — **Values:** `first` | `last`
+
+    Forces the changeset to execute before (`first`) or after (`last`) all other changesets in the run, regardless of its position in the changelog file. Multiple changesets with the same `runOrder` preserve their relative ordering.
+
+    ```xml
+    <changeSet id="disable-triggers" author="dba" runOrder="first">
+        <sql>EXEC sp_MSforeachtable 'ALTER TABLE ? DISABLE TRIGGER ALL'</sql>
+    </changeSet>
+    ```
+  </Accordion>
+
+  <Accordion title="ignore">
+    **Type:** boolean — **Default:** `false`
+
+    When `true`, the changeset is completely skipped during all operations. Useful for temporarily disabling a changeset without removing it from the file.
+
+    ```xml
+    <changeSet id="experimental-feature" author="alice" ignore="true">
+        <createTable tableName="feature_flags">
+            <column name="id"   type="INT"/>
+            <column name="name" type="VARCHAR(100)"/>
+        </createTable>
+    </changeSet>
+    ```
+  </Accordion>
+
+  <Accordion title="logicalFilePath">
+    **Type:** string
+
+    Overrides the physical file path recorded in DATABASECHANGELOG. Set this when you rename or move a changelog file and want Liquibase to continue recognising previously-applied changesets.
+
+    ```xml
+    <changeSet id="1" author="alice"
+               logicalFilePath="db/changelog/legacy/001-init.xml">
+    ```
+  </Accordion>
+
+  <Accordion title="onValidationFail">
+    **Type:** string — **Values:** `HALT` | `MARK_RAN` — **Default:** `HALT`
+
+    Controls what happens when a changeset's validation fails (not checksum, but change-type validation). `HALT` stops the migration; `MARK_RAN` records the changeset as applied and continues.
+
+    ```xml
+    <changeSet id="optional-migration" author="bob" onValidationFail="MARK_RAN">
+    ```
+  </Accordion>
+
+</AccordionGroup>
+
+## The checksum mechanism
+
+When Liquibase applies a changeset, it computes an MD5-based **checksum** (stored as `MD5SUM` in DATABASECHANGELOG) from the changeset's content. On every subsequent run, Liquibase recomputes the checksum and compares it to the stored value.
+
+If the checksums differ and neither `runAlways` nor `runOnChange` is set, Liquibase throws a `ValidationFailedException` and halts — protecting you from unintentional modifications to already-applied changesets.
+
+```
+Validation Failed:
+  1 changesets check sum
+    db/changelog/changes/001-create-users.xml::1::alice was: 8:abc123... but is now: 8:def456...
+```
+
+### Clearing a checksum after an intentional edit
+
+If you intentionally modified an already-applied changeset and need to re-sync the stored checksum, use `clearCheckSums`:
+
+```bash
+liquibase clearCheckSums
+```
+
+This clears all stored checksums so they are recomputed on the next `update`. Alternatively, add `<validCheckSum>` to the changeset to explicitly whitelist the old checksum:
+
+```xml
+<changeSet id="1" author="alice">
+    <validCheckSum>8:abc123oldchecksum</validCheckSum>
+    <createTable tableName="users">
+        ...
+    </createTable>
+</changeSet>
+```
+
+## Rollback configuration
+
+Every changeset should define how to undo its changes. Liquibase can generate rollback SQL automatically for many built-in change types, but you can always provide an explicit rollback block.
+
+### Automatic rollback
+
+Change types like `createTable`, `addColumn`, and `createIndex` have automatic inverses that Liquibase generates without any configuration.
+
+```bash
+# Preview the rollback SQL without executing it
+liquibase rollbackSQL --tag=v1.0
+
+# Roll back to a previously applied tag
+liquibase rollback --tag=v1.0
+
+# Roll back the last N changesets
+liquibase rollbackCount --count=3
+```
+
+### Explicit rollback block
+
+Provide a `<rollback>` element for any change type that does not have a built-in inverse, or to override the default rollback behaviour.
+
+```xml
+<changeSet id="20240101-migrate-email-field" author="carol">
+    <sql>UPDATE users SET email_new = LOWER(email)</sql>
+    <rollback>
+        <sql>UPDATE users SET email_new = NULL</sql>
+    </rollback>
+</changeSet>
+```
+
+You can also reference another changeset as the rollback:
+
+```xml
+<changeSet id="3" author="alice">
+    <dropTable tableName="legacy_data"/>
+    <!-- Roll back by re-running changeset id="1" by alice in the same file -->
+    <rollback changeSetId="1" changeSetAuthor="alice"/>
+</changeSet>
+```
+
+To mark a changeset as intentionally not rollbackable:
+
+```xml
+<changeSet id="irreversible-delete" author="bob">
+    <delete tableName="audit_archive"/>
+    <rollback/>
+</changeSet>
+```

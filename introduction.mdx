@@ -1,0 +1,122 @@
+---
+title: "What is Liquibase"
+description: "Liquibase is an open-source database schema change management tool that helps you track, version, and deploy database changes in a controlled, repeatable way."
+---
+
+Liquibase helps millions of developers track, version, and deploy database schema changes. Rather than applying ad-hoc SQL scripts by hand, you define your changes in a structured **changelog** file that Liquibase tracks, checksums, and applies consistently across every environment.
+
+## Core concepts
+
+### Changelog
+
+A changelog is a file that contains a list of database changes. It is the single source of truth for your database schema. Changelogs can be written in XML, YAML, JSON, or raw SQL. You commit your changelog to version control alongside your application code so that schema and application changes move through your pipeline together.
+
+```xml changelog.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="1" author="dev">
+        <createTable tableName="person">
+            <column name="id" type="int" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="name" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>
+```
+
+### Changesets
+
+A changeset is an individual unit of change within a changelog. Each changeset is identified by an `id` and `author` combination. Liquibase executes each changeset exactly once per database. If a changeset has already been applied, Liquibase skips it on subsequent runs.
+
+A changeset should represent a single logical change — for example, creating a table, adding a column, or inserting reference data.
+
+### DATABASECHANGELOG table
+
+When Liquibase runs against a database for the first time, it creates two tracking tables:
+
+- **`DATABASECHANGELOG`** — records every changeset that has been applied, along with its `id`, `author`, `filename`, execution timestamp, and a checksum of the changeset content.
+- **`DATABASECHANGELOGLOCK`** — a mutex table that prevents concurrent Liquibase runs from conflicting with each other.
+
+You never need to create these tables manually. Liquibase manages them automatically. They are the mechanism that lets Liquibase determine which changesets are new and need to be applied on each run.
+
+<Note>
+  Liquibase checksums each changeset when it runs. If you modify a changeset that has already been applied, Liquibase will detect the checksum mismatch and fail with an error. This protects you from accidentally altering historical changes.
+</Note>
+
+## Key benefits
+
+<CardGroup cols={2}>
+  <Card title="Version control for databases" icon="code-branch">
+    Store your changelog in Git alongside your application code. Every schema change is reviewable, auditable, and revertible — just like application code.
+  </Card>
+  <Card title="Multi-database support" icon="database">
+    Write one changelog and deploy it to MySQL, PostgreSQL, Oracle, SQL Server, DB2, MariaDB, SQLite, and 20+ other databases. Liquibase handles dialect differences for you.
+  </Card>
+  <Card title="Rollback support" icon="rotate-left">
+    Roll back changesets by count, tag, or date. Liquibase can auto-generate rollback SQL for most built-in change types, or you can define custom rollback logic.
+  </Card>
+  <Card title="CI/CD integration" icon="gears">
+    Run `liquibase update` in any pipeline — GitHub Actions, Jenkins, GitLab CI, Spinnaker, or a custom shell script. Liquibase exits with a non-zero code on failure so pipelines fail fast.
+  </Card>
+  <Card title="Multiple changelog formats" icon="file-code">
+    Use XML for maximum IDE support, YAML or JSON for readability, or raw SQL when you need full control. All formats are supported natively.
+  </Card>
+  <Card title="Extensible plugin API" icon="plug">
+    Add support for additional databases, define custom change types, or write custom preconditions through Liquibase's extension API.
+  </Card>
+</CardGroup>
+
+## Supported databases
+
+Liquibase Community includes built-in support for the most widely used relational databases. Additional databases are supported through freely available extensions.
+
+<CardGroup cols={3}>
+  <Card title="MySQL" icon="database" />
+  <Card title="PostgreSQL" icon="database" />
+  <Card title="Oracle" icon="database" />
+  <Card title="SQL Server" icon="database" />
+  <Card title="DB2" icon="database" />
+  <Card title="MariaDB" icon="database" />
+  <Card title="SQLite" icon="database" />
+  <Card title="H2" icon="database" />
+  <Card title="HSQLDB" icon="database" />
+</CardGroup>
+
+Liquibase Community is tested against H2, HSQLDB, and SQLite by default. All other database platforms are supported through the standard extension mechanism or by providing the appropriate JDBC driver.
+
+## How Liquibase fits into your workflow
+
+A typical Liquibase workflow looks like this:
+
+1. A developer writes a new changeset in the changelog and commits it to a feature branch.
+2. The changeset is reviewed in a pull request alongside the application code change it supports.
+3. On merge, the CI pipeline runs `liquibase update` against the staging database.
+4. The same changelog is promoted to production during the release pipeline.
+
+Because the `DATABASECHANGELOG` table records exactly which changesets have run on each database, Liquibase applies only the new changesets — never re-running changes that are already in place.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first database migration using the built-in H2 example in under five minutes.
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Liquibase via the CLI installer, Maven, Gradle, Docker, or as a Java library dependency.
+  </Card>
+  <Card title="Changelogs" icon="scroll" href="/concepts/changelog">
+    Learn the full changelog syntax: includes, preconditions, properties, and supported formats.
+  </Card>
+  <Card title="Changesets" icon="list-check" href="/concepts/changesets">
+    Understand changeset attributes, checksums, run conditions, and execution controls.
+  </Card>
+</CardGroup>

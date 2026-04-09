@@ -1,0 +1,219 @@
+---
+title: "Spring Boot Integration"
+description: "Automatically apply Liquibase migrations when your Spring Boot application starts using Spring Boot auto-configuration or manual bean setup."
+---
+
+Spring Boot includes built-in auto-configuration for Liquibase. When `liquibase-core` is on the classpath and a `DataSource` bean is present, Spring Boot automatically configures and runs Liquibase at startup.
+
+<Note>
+  Spring Boot auto-configures Liquibase when `liquibase-core` is on the classpath. No additional `@EnableLiquibase` annotation or manual bean definition is required unless you need to customize behaviour beyond what `application.properties` supports.
+</Note>
+
+## Adding the dependency
+
+<Tabs>
+  <Tab title="Maven">
+    ```xml pom.xml
+    <dependency>
+      <groupId>org.liquibase</groupId>
+      <artifactId>liquibase-core</artifactId>
+    </dependency>
+    ```
+
+    Spring Boot manages the version through its BOM (`spring-boot-dependencies`), so no explicit version is required when using the Spring Boot parent POM.
+  </Tab>
+  <Tab title="Gradle">
+    ```groovy build.gradle
+    implementation 'org.liquibase:liquibase-core'
+    ```
+  </Tab>
+</Tabs>
+
+## Auto-configuration properties
+
+Configure Liquibase behaviour through `application.properties` or `application.yml`.
+
+<Tabs>
+  <Tab title="application.properties">
+    ```properties application.properties
+    # Path to the root changelog file (default: classpath:/db/changelog/db.changelog-master.yaml)
+    spring.liquibase.change-log=classpath:/db/changelog/db.changelog-master.xml
+
+    # Enable or disable Liquibase (default: true)
+    spring.liquibase.enabled=true
+
+    # Use a separate DataSource for Liquibase migrations (optional)
+    spring.liquibase.url=jdbc:postgresql://localhost:5432/mydb
+    spring.liquibase.user=dbuser
+    spring.liquibase.password=dbpassword
+
+    # Run only changesets matching these contexts
+    spring.liquibase.contexts=production,audit
+
+    # Default schema for the migration connection
+    spring.liquibase.default-schema=public
+
+    # Drop the schema before running migrations — use with caution
+    spring.liquibase.drop-first=false
+    ```
+  </Tab>
+  <Tab title="application.yml">
+    ```yaml application.yml
+    spring:
+      liquibase:
+        # Path to the root changelog file
+        change-log: classpath:/db/changelog/db.changelog-master.xml
+
+        # Enable or disable Liquibase
+        enabled: true
+
+        # Use a separate DataSource for Liquibase migrations (optional)
+        url: jdbc:postgresql://localhost:5432/mydb
+        user: dbuser
+        password: dbpassword
+
+        # Run only changesets matching these contexts
+        contexts: production,audit
+
+        # Default schema for the migration connection
+        default-schema: public
+
+        # Drop the schema before running migrations — use with caution
+        drop-first: false
+    ```
+  </Tab>
+</Tabs>
+
+### Key properties reference
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `spring.liquibase.change-log` | `classpath:/db/changelog/db.changelog-master.yaml` | Root changelog file |
+| `spring.liquibase.enabled` | `true` | Whether to run Liquibase on startup |
+| `spring.liquibase.url` | (uses primary `DataSource`) | JDBC URL for the migration connection |
+| `spring.liquibase.user` | (uses primary `DataSource`) | Username for the migration connection |
+| `spring.liquibase.password` | (uses primary `DataSource`) | Password for the migration connection |
+| `spring.liquibase.contexts` | (none) | Comma-separated active Liquibase contexts |
+| `spring.liquibase.default-schema` | (none) | Default schema for database objects |
+| `spring.liquibase.drop-first` | `false` | Drop all database objects before migrating |
+
+## Manual `SpringLiquibase` bean
+
+For full control over the Liquibase lifecycle, define a `SpringLiquibase` bean directly. This is useful when you need to supply a custom `DataSource`, set parameters, or apply label filters:
+
+```java LiquibaseConfig.java
+import liquibase.integration.spring.SpringLiquibase;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import javax.sql.DataSource;
+
+@Configuration
+public class LiquibaseConfig {
+
+    @Bean
+    public SpringLiquibase liquibase(DataSource dataSource) {
+        SpringLiquibase liquibase = new SpringLiquibase();
+        liquibase.setDataSource(dataSource);
+        liquibase.setChangeLog("classpath:db/changelog/db.changelog-master.xml");
+        liquibase.setContexts("production");
+        liquibase.setDefaultSchema("public");
+        liquibase.setLabelFilter("!experimental");
+        liquibase.setDropFirst(false);
+        liquibase.setShouldRun(true);
+        return liquibase;
+    }
+}
+```
+
+### `SpringLiquibase` properties
+
+The `SpringLiquibase` class (in `liquibase.integration.spring`) exposes the following configuration properties:
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `dataSource` | `DataSource` | JDBC `DataSource` for the migration connection |
+| `changeLog` | `String` | Path to the root changelog (e.g. `classpath:db/...`) |
+| `contexts` | `String` | Comma-separated Liquibase contexts |
+| `labelFilter` | `String` | Label expression to filter changesets |
+| `defaultSchema` | `String` | Default schema for database objects |
+| `liquibaseSchema` | `String` | Schema for the `DATABASECHANGELOG` tables |
+| `databaseChangeLogTable` | `String` | Custom name for the tracking table |
+| `databaseChangeLogLockTable` | `String` | Custom name for the lock table |
+| `dropFirst` | `boolean` | Drop all objects before migrating |
+| `clearCheckSums` | `boolean` | Clear stored checksums before running |
+| `shouldRun` | `boolean` | Whether Liquibase should execute at all |
+| `rollbackFile` | `File` | Write rollback SQL to this file |
+| `tag` | `String` | Apply changesets up to and including this tag |
+| `parameters` | `Map<String, String>` | Changelog substitution parameters |
+| `customizer` | `Customizer<Liquibase>` | Programmatic customization hook |
+
+## Programmatic customization
+
+Use the `Customizer<Liquibase>` hook to modify the `Liquibase` instance immediately before `update()` is called:
+
+```java LiquibaseConfig.java
+import liquibase.Liquibase;
+import liquibase.integration.spring.SpringLiquibase;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import javax.sql.DataSource;
+
+@Configuration
+public class LiquibaseConfig {
+
+    @Bean
+    public SpringLiquibase liquibase(DataSource dataSource) {
+        SpringLiquibase liquibase = new SpringLiquibase();
+        liquibase.setDataSource(dataSource);
+        liquibase.setChangeLog("classpath:db/changelog/db.changelog-master.xml");
+
+        // Customizer<Liquibase> runs just before liquibase.update()
+        liquibase.setCustomizer(lb -> {
+            lb.setChangeLogParameter("environment", "staging");
+        });
+
+        return liquibase;
+    }
+}
+```
+
+## Multi-tenant scenarios
+
+`MultiTenantSpringLiquibase` runs the same changelog against multiple tenant databases. It supports two modes:
+
+- **JNDI subtree**: discovers all `DataSource` objects registered under a JNDI path
+- **Schema-based**: iterates over a list of schemas on a single `DataSource`
+
+```java MultiTenantLiquibaseConfig.java
+import liquibase.integration.spring.MultiTenantSpringLiquibase;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import javax.sql.DataSource;
+import java.util.List;
+
+@Configuration
+public class MultiTenantLiquibaseConfig {
+
+    // Schema-based multitenancy: one DataSource, multiple schemas
+    @Bean
+    public MultiTenantSpringLiquibase liquibase(DataSource dataSource) {
+        MultiTenantSpringLiquibase liquibase = new MultiTenantSpringLiquibase();
+        liquibase.setDataSource(dataSource);
+        liquibase.setSchemas(List.of("tenant_a", "tenant_b", "tenant_c"));
+        liquibase.setChangeLog("classpath:db/changelog/db.changelog-master.xml");
+        liquibase.setContexts("production");
+        return liquibase;
+    }
+}
+```
+
+For JNDI-based multitenancy, set `jndiBase` instead of `dataSource` and `schemas`:
+
+```java JNDI multitenancy bean
+MultiTenantSpringLiquibase liquibase = new MultiTenantSpringLiquibase();
+liquibase.setJndiBase("java:comp/env/jdbc/tenants");
+liquibase.setChangeLog("classpath:db/changelog/db.changelog-master.xml");
+```

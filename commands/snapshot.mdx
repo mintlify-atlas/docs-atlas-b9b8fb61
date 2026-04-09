@@ -1,0 +1,239 @@
+---
+title: "Snapshot"
+description: "Capture a point-in-time view of a database schema. Covers the snapshot and snapshotReference commands, output formats, and common use cases."
+---
+
+Snapshot commands capture the full schema structure of a database at a specific point in time. The resulting snapshot can be saved to a file for later comparison, used as a baseline for drift detection, or inspected to understand what objects exist in a database.
+
+## snapshot
+
+Captures the current schema state of the target database and outputs it in the specified format.
+
+**Command name (source):** `SnapshotCommandStep.COMMAND_NAME = {"snapshot"}`  
+**Short description:** "Capture the current state of the database."
+
+### Parameters
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL for the database to snapshot. Example: `jdbc:postgresql://localhost:5432/mydb`
+</ParamField>
+
+<ParamField path="--username" type="string">
+  Database username.
+</ParamField>
+
+<ParamField path="--password" type="string">
+  Database password.
+</ParamField>
+
+<ParamField path="--schemas" type="string">
+  Comma-separated list of schemas to include in the snapshot. Defaults to the database's default schema.
+</ParamField>
+
+<ParamField path="--snapshot-format" type="string" default="txt">
+  Output format. Accepts `JSON`, `YAML`, or `TXT`. The format determines how the snapshot is serialized.
+</ParamField>
+
+### Snapshot to stdout
+
+```bash
+liquibase snapshot \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --snapshot-format=json
+```
+
+### Snapshot to a file
+
+Redirect output to a file using `--output-file` or shell redirection:
+
+```bash
+liquibase snapshot \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --snapshot-format=json \
+  --output-file=snapshot-2026-04-09.json
+```
+
+### Snapshot specific schemas
+
+```bash
+liquibase snapshot \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --schemas=public,audit \
+  --snapshot-format=yaml \
+  --output-file=snapshot.yaml
+```
+
+### Sample output (JSON format)
+
+```json
+{
+  "snapshot": {
+    "created": "2026-04-09T10:00:00.000",
+    "database": {
+      "type": "postgresql",
+      "version": "16.2",
+      "url": "jdbc:postgresql://localhost:5432/mydb",
+      "user": "dbuser"
+    },
+    "objects": {
+      "liquibase.structure.core.Table": [
+        {
+          "table": {
+            "name": "orders",
+            "schema": {
+              "name": "public",
+              "catalog": { "name": "mydb" }
+            },
+            "columns": [
+              {
+                "column": {
+                  "name": "id",
+                  "type": { "typeName": "bigint" },
+                  "nullable": false
+                }
+              },
+              {
+                "column": {
+                  "name": "status",
+                  "type": { "typeName": "varchar(50)" },
+                  "nullable": false
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+### Sample output (YAML format)
+
+```yaml
+snapshot:
+  created: "2026-04-09T10:00:00.000"
+  database:
+    type: postgresql
+    version: "16.2"
+    url: "jdbc:postgresql://localhost:5432/mydb"
+    user: dbuser
+  objects:
+    liquibase.structure.core.Table:
+      - table:
+          name: orders
+          schema:
+            name: public
+          columns:
+            - column:
+                name: id
+                type:
+                  typeName: bigint
+                nullable: false
+            - column:
+                name: status
+                type:
+                  typeName: "varchar(50)"
+                nullable: false
+```
+
+---
+
+## snapshotReference
+
+Captures the schema of the **reference** database. This is used alongside `diff` workflows where you want to persist the reference state to a file rather than connecting to the reference database each time.
+
+**Command name (source):** `SnapshotReferenceCommandStep.COMMAND_NAME = {"snapshotReference"}`  
+**Short description:** "Capture the current state of the reference database."
+
+### Parameters
+
+<ParamField path="--reference-url" type="string" required>
+  JDBC connection URL for the reference database.
+</ParamField>
+
+<ParamField path="--reference-username" type="string">
+  Username for the reference database.
+</ParamField>
+
+<ParamField path="--reference-password" type="string">
+  Password for the reference database.
+</ParamField>
+
+<ParamField path="--snapshot-format" type="string">
+  Output format. Accepts `JSON` or `YAML`.
+</ParamField>
+
+```bash
+liquibase snapshotReference \
+  --reference-url=jdbc:postgresql://localhost:5432/reference_db \
+  --reference-username=refuser \
+  --reference-password=refsecret \
+  --snapshot-format=json \
+  --output-file=reference-snapshot.json
+```
+
+---
+
+## Use cases
+
+### Baselining a database
+
+When bringing an existing database under Liquibase management, take a snapshot first:
+
+```bash
+# 1. Capture the current schema
+liquibase snapshot \
+  --url=jdbc:postgresql://prod:5432/appdb \
+  --username=dbuser \
+  --password=secret \
+  --snapshot-format=json \
+  --output-file=baseline-$(date +%F).json
+```
+
+Store the snapshot file in version control alongside your changelogs. If something goes wrong after an update, you have a point-in-time reference to diff against.
+
+### Comparing a snapshot to a live database
+
+Save a snapshot from staging, then compare it to production without reconnecting to staging:
+
+```bash
+# Save staging snapshot
+liquibase snapshot \
+  --url=jdbc:postgresql://staging:5432/appdb \
+  --username=dbuser \
+  --password=secret \
+  --snapshot-format=json \
+  --output-file=staging-snapshot.json
+
+# Diff the saved snapshot against production
+liquibase diff \
+  --url=jdbc:postgresql://prod:5432/appdb \
+  --username=dbuser \
+  --password=secret \
+  --reference-url=offline:postgresql?snapshot=staging-snapshot.json
+```
+
+### Detecting environment drift
+
+Run snapshots of two environments and compare them to detect configuration drift between, for example, staging and production:
+
+```bash
+liquibase diff \
+  --reference-url=jdbc:postgresql://staging:5432/appdb \
+  --reference-username=dbuser \
+  --reference-password=secret \
+  --url=jdbc:postgresql://prod:5432/appdb \
+  --username=dbuser \
+  --password=secret
+```
+
+<Tip>
+  Save snapshots at the start of a release cycle. If a deployment goes wrong, you can diff the pre-deployment snapshot against the current live database to understand exactly what changed.
+</Tip>

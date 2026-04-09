@@ -1,0 +1,196 @@
+---
+title: "Extensions and plugins"
+description: "How Liquibase's plugin system works, how to install extensions, and how to write your own Database, Change, CommandStep, Precondition, or SnapshotGenerator extension."
+---
+
+## How the plugin system works
+
+Liquibase discovers all pluggable components at startup using the standard Java `ServiceLoader` mechanism. Each extension type has a corresponding service file under `META-INF/services/` inside the JAR. Liquibase's [`StandardServiceLocator`](https://github.com/liquibase/liquibase/blob/master/liquibase-standard/src/main/java/liquibase/servicelocator/StandardServiceLocator.java) iterates these registrations and loads every implementation that is visible on the classpath.
+
+When multiple implementations exist for the same interface, Liquibase resolves the winner through a priority system defined in the [`Plugin`](https://github.com/liquibase/liquibase/blob/master/liquibase-standard/src/main/java/liquibase/plugin/Plugin.java) interface:
+
+| Priority constant | Value | Meaning |
+|---|---|---|
+| `PRIORITY_NOT_APPLICABLE` | `-1` | This plugin does not apply to the current context. |
+| `PRIORITY_DEFAULT` | `5` | Standard built-in implementation. |
+| `PRIORITY_SPECIALIZED` | `10` | Extension that overrides a built-in for a specific case. |
+| `PRIORITY_DATABASE` | `varies` | Used by database implementations to signal a match. |
+
+An extension with a higher priority wins. Extensions can return `PRIORITY_NOT_APPLICABLE` to opt out without affecting other registered implementations.
+
+---
+
+## Installing an extension
+
+<Steps>
+  <Step title="Obtain the extension JAR">
+    Download the extension JAR from Maven Central, the Liquibase community extensions repository, or build it from source.
+  </Step>
+  <Step title="Place the JAR in the lib directory">
+    Copy the JAR into `LIQUIBASE_HOME/lib/`. Liquibase automatically adds every JAR in this directory to the classpath at startup.
+
+    ```bash
+    cp my-extension-1.0.0.jar $LIQUIBASE_HOME/lib/
+    ```
+  </Step>
+  <Step title="Verify the extension is loaded">
+    Run any Liquibase command. If the extension registers a `Database` or prints a banner, you will see evidence in the output. Use `--log-level=DEBUG` for detailed service-loading messages.
+
+    ```bash
+    liquibase --log-level=DEBUG status
+    ```
+  </Step>
+</Steps>
+
+<Note>
+When running Liquibase as a Maven plugin or Gradle plugin, add the extension as a plugin-scope dependency rather than placing it in `lib/`.
+</Note>
+
+---
+
+## Extension types
+
+### Database extensions
+
+Implement the [`liquibase.database.Database`](https://github.com/liquibase/liquibase/blob/master/liquibase-standard/src/main/java/liquibase/database/Database.java) interface (typically by extending `AbstractJdbcDatabase`) to add support for a new database engine. The implementation must:
+
+- Return `true` from `isCorrectDatabaseImplementation(DatabaseConnection)` when the JDBC connection matches.
+- Return the JDBC driver class name from `getDefaultDriver(String url)`.
+- Declare a priority that beats the built-in `UnsupportedDatabase` catch-all.
+
+Register the implementation in `META-INF/services/liquibase.database.Database`:
+
+```text META-INF/services/liquibase.database.Database
+com.example.MyCustomDatabase
+```
+
+**Example — Snowflake (bundled extension)**
+
+The `liquibase-snowflake` module ships as a bundled first-party extension. Its `SnowflakeDatabase` class extends `AbstractJdbcDatabase` and registers via the same `META-INF/services` file inside `liquibase-snowflake.jar`. It demonstrates how to:
+
+- Override SQL generators for Snowflake-specific syntax (`RenameTableGeneratorSnowflake`, `InsertOrUpdateGeneratorSnowflake`, etc.).
+- Add custom snapshot generators (`SequenceSnapshotGeneratorSnowflake`).
+- Provide custom data-type mappings (`TimestampTypeSnowflake`, `ClobTypeSnowflake`, etc.).
+
+---
+
+### Change type extensions
+
+Implement [`liquibase.change.Change`](https://github.com/liquibase/liquibase/blob/master/liquibase-standard/src/main/java/liquibase/change/Change.java) (typically by extending `AbstractChange`) and annotate the class with `@DatabaseChange` to declare its changelog element name and description.
+
+```java
+import liquibase.change.AbstractChange;
+import liquibase.change.DatabaseChange;
+import liquibase.database.Database;
+import liquibase.statement.SqlStatement;
+
+@DatabaseChange(
+    name        = "encryptColumn",
+    description = "Encrypts an existing column using AES-256",
+    priority    = 10
+)
+public class EncryptColumnChange extends AbstractChange {
+
+    private String tableName;
+    private String columnName;
+
+    @Override
+    public SqlStatement[] generateStatements(Database database) {
+        // return the SQL statements needed to perform the change
+        return new SqlStatement[] { /* ... */ };
+    }
+
+    @Override
+    public String getConfirmationMessage() {
+        return "Column " + columnName + " encrypted on table " + tableName;
+    }
+
+    // getters and setters ...
+}
+```
+
+The `@DatabaseChange` annotation fields:
+
+| Field | Required | Description |
+|---|---|---|
+| `name` | Yes | The XML/YAML/JSON element name used in changelogs. |
+| `description` | Yes | Human-readable description shown in help output. |
+| `priority` | Yes | Priority relative to other `Change` implementations for the same name. |
+| `appliesTo` | No | Database object types this change targets (e.g. `"table"`). |
+| `since` | No | Version string indicating when the change was introduced. |
+
+Register in `META-INF/services/liquibase.change.Change`:
+
+```text META-INF/services/liquibase.change.Change
+com.example.EncryptColumnChange
+```
+
+---
+
+### Command extensions
+
+Implement [`liquibase.command.CommandStep`](https://github.com/liquibase/liquibase/blob/master/liquibase-standard/src/main/java/liquibase/command/CommandStep.java) to add new CLI commands or inject additional pipeline steps into existing commands. Each `CommandStep` must implement:
+
+- `defineCommandNames()` — returns the command name tokens (e.g. `new String[][]{new String[]{"my", "command"}}`).
+- `run(CommandResultsBuilder)` — executes the step logic.
+- `adjustCommandDefinition(CommandDefinition)` — declares arguments and metadata.
+
+Register in `META-INF/services/liquibase.command.CommandStep`:
+
+```text META-INF/services/liquibase.command.CommandStep
+com.example.MyCommandStep
+```
+
+---
+
+### Precondition extensions
+
+Implement `liquibase.precondition.Precondition` to add custom precondition checks that can be referenced in changelogs with `<customPrecondition>`.
+
+Register in `META-INF/services/liquibase.precondition.Precondition`:
+
+```text META-INF/services/liquibase.precondition.Precondition
+com.example.MyPrecondition
+```
+
+---
+
+### Snapshot generator extensions
+
+Implement `liquibase.snapshot.SnapshotGenerator` (typically by extending `JdbcSnapshotGenerator`) to teach Liquibase how to introspect a custom database object type, or to override how an existing type is snapshotted for a specific database.
+
+Register in `META-INF/services/liquibase.snapshot.SnapshotGenerator`:
+
+```text META-INF/services/liquibase.snapshot.SnapshotGenerator
+com.example.MySnapshotGenerator
+```
+
+---
+
+## Full list of service files
+
+The following `META-INF/services/` interfaces can be extended by third-party JARs:
+
+<AccordionGroup>
+  <Accordion title="Core extensibility points">
+    | Service file | Purpose |
+    |---|---|
+    | `liquibase.database.Database` | New or overriding database implementations |
+    | `liquibase.change.Change` | New changeset operations |
+    | `liquibase.command.CommandStep` | New or cross-cutting CLI commands |
+    | `liquibase.precondition.Precondition` | New precondition checks |
+    | `liquibase.snapshot.SnapshotGenerator` | Custom schema introspection |
+    | `liquibase.datatype.LiquibaseDataType` | Custom/overriding data type mappings |
+    | `liquibase.sqlgenerator.SqlGenerator` | Custom SQL generation for existing statements |
+    | `liquibase.executor.Executor` | Custom statement execution strategies |
+    | `liquibase.parser.ChangeLogParser` | New changelog format parsers |
+    | `liquibase.serializer.ChangeLogSerializer` | New changelog serialization formats |
+    | `liquibase.lockservice.LockService` | Custom distributed locking implementations |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Community extensions
+
+The Liquibase community maintains a directory of published extensions at [https://contribute.liquibase.com/extensions-integrations/directory/](https://contribute.liquibase.com/extensions-integrations/directory/).

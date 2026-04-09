@@ -1,97 +1,86 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Liquibase Documentation"
+description: "Track, version, and deploy database schema changes with confidence. Liquibase helps millions of developers manage database migrations across every major database platform."
 ---
 
-## Setting up
+Liquibase is an open-source database schema change management tool that lets you define, track, and deploy database changes in a controlled, repeatable way. Whether you're running a single MySQL instance or managing schema changes across dozens of environments and database types, Liquibase gives you the version control workflows your database deserves.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get Liquibase running and apply your first database migration in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Install Liquibase via CLI, Maven, Docker, or as a Java library.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Core Concepts" icon="book" href="/concepts/changelog">
+    Learn about changelogs, changesets, preconditions, and how Liquibase tracks state.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Command Reference" icon="terminal" href="/commands/update">
+    Explore all Liquibase commands — update, rollback, diff, snapshot, and more.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Why Liquibase?
 
-Everything you need to create world-class documentation.
+Liquibase brings software development best practices to database schema management. Instead of applying ad-hoc SQL scripts, you define changes in a structured changelog that Liquibase tracks, checksums, and applies idempotently.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={3}>
+  <Card title="Multi-database support" icon="database">
+    Works with MySQL, PostgreSQL, Oracle, SQL Server, DB2, MariaDB, SQLite, and 20+ more.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Multiple formats" icon="file-code">
+    Write changelogs in XML, YAML, JSON, or raw SQL — whichever fits your workflow.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Safe rollbacks" icon="rotate-left">
+    Automatically generate rollback SQL or define custom rollback logic for any change.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="CI/CD ready" icon="gears">
+    Integrates with GitHub Actions, Jenkins, GitLab CI, and any pipeline that runs a CLI.
   </Card>
-</Columns>
+  <Card title="Maven & Spring Boot" icon="leaf">
+    First-class Maven plugin and Spring Boot auto-configuration for Java applications.
+  </Card>
+  <Card title="Extensible" icon="plug">
+    Build custom change types, preconditions, and database support through the plugin API.
+  </Card>
+</CardGroup>
 
-## Need inspiration?
+## Get started
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Install Liquibase">
+    Download the CLI installer, use the Maven plugin, or add the JAR as a dependency. See [Installation](/installation) for all options.
+  </Step>
+  <Step title="Create a changelog">
+    Define your database changes in a changelog file using XML, YAML, JSON, or SQL format. See [Changelogs](/concepts/changelog) for the full syntax.
+  </Step>
+  <Step title="Connect to your database">
+    Configure your database URL, username, and password in `liquibase.properties` or pass them as command arguments.
+  </Step>
+  <Step title="Run liquibase update">
+    Execute `liquibase update` to apply all pending changesets. Liquibase tracks what has already run and only applies new changes.
+  </Step>
+</Steps>
+
+## Popular topics
+
+<CardGroup cols={2}>
+  <Card title="Change types" icon="list-check" href="/changes/overview">
+    Reference for all built-in change types: create table, add column, create index, and more.
+  </Card>
+  <Card title="Rollback" icon="arrow-rotate-left" href="/commands/rollback">
+    Roll back changes by count, tag, or date — with auto-generated or custom rollback SQL.
+  </Card>
+  <Card title="Diff & generate changelog" icon="code-compare" href="/commands/diff">
+    Compare two databases and generate a changelog capturing the differences.
+  </Card>
+  <Card title="Spring Boot integration" icon="leaf" href="/integrations/spring-boot">
+    Auto-run migrations on application startup with the SpringLiquibase bean.
+  </Card>
+  <Card title="Contexts & labels" icon="tag" href="/concepts/contexts-labels">
+    Control which changesets run in which environments using contexts and labels.
+  </Card>
+  <Card title="Extensions" icon="puzzle-piece" href="/configuration/extensions">
+    Add support for additional databases or custom change types via extensions.
+  </Card>
+</CardGroup>

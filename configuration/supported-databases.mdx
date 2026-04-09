@@ -1,0 +1,262 @@
+---
+title: "Supported databases"
+description: "Every database engine supported by Liquibase core, with JDBC URL patterns, driver class names, and notes on special behavior."
+---
+
+Liquibase ships with built-in support for the databases listed below. Each entry corresponds to a `Database` implementation in [`liquibase.database.core`](https://github.com/liquibase/liquibase/tree/master/liquibase-standard/src/main/java/liquibase/database/core). Additional databases can be supported through [extensions](/configuration/extensions).
+
+<Note>
+Liquibase supports an **offline** mode for databases that cannot be reached over a live JDBC connection. Pass `--url=offline:<shortName>?outputLiquibaseSql=true` to generate SQL without connecting. For example: `--url=offline:oracle`. Offline mode is useful for reviewing migration scripts before applying them, or when operating in restricted network environments.
+</Note>
+
+---
+
+## Relational databases
+
+<AccordionGroup>
+
+  <Accordion title="MySQL">
+    **Class:** `MySQLDatabase` · **Short name:** `mysql`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:mysql://<host>:<port>/<database>` |
+    | Default port | `3306` |
+    | Default driver | `com.mysql.cj.jdbc.Driver` |
+
+    **Notes:** Liquibase emits `REORG TABLE` warnings when operations are attempted that MySQL cannot roll back inside a transaction. Use `liquibase.autoReorg=false` to suppress automatic REORG statements on other engines.
+  </Accordion>
+
+  <Accordion title="MariaDB">
+    **Class:** `MariaDBDatabase` · **Short name:** `mariadb`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:mariadb://<host>:<port>/<database>` |
+    | Default port | `3306` |
+    | Default driver | `org.mariadb.jdbc.Driver` |
+
+    **Notes:** MariaDB is treated as a distinct implementation from MySQL despite the shared lineage. Use the `jdbc:mariadb:` prefix so Liquibase selects the correct driver and SQL generators.
+  </Accordion>
+
+  <Accordion title="PostgreSQL">
+    **Class:** `PostgresDatabase` · **Short name:** `postgresql`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:postgresql://<host>:<port>/<database>` |
+    | Default port | `5432` |
+    | Default driver | `org.postgresql.Driver` |
+
+    **Notes:** Liquibase uses `BIGSERIAL` for auto-increment columns by default. Schema names are case-sensitive when `liquibase.preserveSchemaCase=true`.
+  </Accordion>
+
+  <Accordion title="Oracle">
+    **Class:** `OracleDatabase` · **Short name:** `oracle`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern (thin) | `jdbc:oracle:thin:@<host>:<port>:<sid>` |
+    | JDBC URL pattern (service) | `jdbc:oracle:thin:@//<host>:<port>/<service>` |
+    | Default port | `1521` |
+    | Default driver | `oracle.jdbc.OracleDriver` |
+
+    **Notes:** The `liquibase.ddlLockTimeout` property applies only to Oracle and controls how long a DDL command waits to acquire object locks before throwing a resource-busy error. Oracle requires the `DATABASECHANGELOG` and `DATABASECHANGELOGLOCK` tables to exist in the target schema before the first run if the connecting user lacks `CREATE TABLE` privileges.
+  </Accordion>
+
+  <Accordion title="Microsoft SQL Server">
+    **Class:** `MSSQLDatabase` · **Short name:** `mssql`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:sqlserver://<host>:<port>;databaseName=<db>` |
+    | jTDS URL pattern | `jdbc:jtds:sqlserver://<host>:<port>/<db>` |
+    | Default port | `1433` |
+    | Default driver (Microsoft) | `com.microsoft.sqlserver.jdbc.SQLServerDriver` |
+
+    **Notes:** Both the Microsoft JDBC driver and the open-source jTDS driver are supported. Windows authentication is available when using the Microsoft driver by appending `;integratedSecurity=true` to the URL.
+  </Accordion>
+
+  <Accordion title="IBM DB2 (LUW)">
+    **Class:** `DB2Database` · **Short name:** `db2`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:db2://<host>:<port>/<database>` |
+    | Default port | `50000` |
+    | Default driver | `com.ibm.db2.jcc.DB2Driver` |
+
+    **Notes:** Liquibase automatically appends `REORG TABLE` after `ALTER TABLE` statements on DB2 LUW when `liquibase.autoReorg=true` (the default). DB2 LUW 11.1.1.1+ supports Boolean columns.
+  </Accordion>
+
+  <Accordion title="IBM DB2 for z/OS">
+    **Class:** `Db2zDatabase` · **Short name:** `db2z`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:db2://<host>:<port>/<location>` |
+    | Default driver | `com.ibm.db2.jcc.DB2Driver` |
+
+    **Notes:** Db2 for z/OS has a separate implementation from the LUW edition. Object names on z/OS are always folded to uppercase. Schema and catalog names are not case-sensitive.
+  </Accordion>
+
+  <Accordion title="H2">
+    **Class:** `H2Database` · **Short name:** `h2`
+
+    | Field | Value |
+    |---|---|
+    | In-memory URL | `jdbc:h2:mem:<name>` |
+    | File URL | `jdbc:h2:file:/path/to/db` |
+    | TCP URL | `jdbc:h2:tcp://<host>/<path>` |
+    | Default driver | `org.h2.Driver` |
+
+    **Notes:** H2 is widely used for integration tests. The in-memory mode (`jdbc:h2:mem:`) creates a database that is discarded when the JVM exits. For persistent test databases, use the file-backed URL instead.
+  </Accordion>
+
+  <Accordion title="HSQLDB">
+    **Class:** `HsqlDatabase` · **Short name:** `hsqldb`
+
+    | Field | Value |
+    |---|---|
+    | In-memory URL | `jdbc:hsqldb:mem:<name>` |
+    | File URL | `jdbc:hsqldb:file:/path/to/db` |
+    | Default driver | `org.hsqldb.jdbc.JDBCDriver` |
+
+    **Notes:** HSQLDB (HyperSQL) is commonly used in test suites. Like H2, in-memory databases are scoped to the JVM session.
+  </Accordion>
+
+  <Accordion title="SQLite">
+    **Class:** `SQLiteDatabase` · **Short name:** `sqlite`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:sqlite:<path-to-file>` |
+    | Default driver | `org.sqlite.JDBC` |
+
+    **Notes:** SQLite has limited DDL support. `ALTER TABLE` only supports renaming a table or adding a column; Liquibase works around this for other operations by recreating tables. Transactions and foreign keys must be enabled explicitly in the SQLite JDBC driver configuration.
+  </Accordion>
+
+  <Accordion title="Apache Derby">
+    **Class:** `DerbyDatabase` · **Short name:** `derby`
+
+    | Field | Value |
+    |---|---|
+    | Embedded URL | `jdbc:derby:<path>;create=true` |
+    | Network URL | `jdbc:derby://<host>:<port>/<path>` |
+    | Default port | `1527` |
+    | Default driver (embedded) | `org.apache.derby.jdbc.EmbeddedDriver` |
+    | Default driver (network) | `org.apache.derby.jdbc.ClientDriver` |
+  </Accordion>
+
+  <Accordion title="Firebird">
+    **Class:** `FirebirdDatabase` · **Short name:** `firebird`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:firebirdsql://<host>/<path-or-alias>` |
+    | Default port | `3050` |
+    | Default driver | `org.firebirdsql.jdbc.FBDriver` |
+  </Accordion>
+
+  <Accordion title="Sybase ASE">
+    **Class:** `SybaseDatabase` · **Short name:** `sybase`
+
+    | Field | Value |
+    |---|---|
+    | jTDS URL pattern | `jdbc:jtds:sybase://<host>:<port>/<db>` |
+    | jConnect URL pattern | `jdbc:sybase:Tds:<host>:<port>/<db>` |
+    | xSybase URL pattern | `jdbc:xsybase://<host>:<port>/<db>` |
+    | Default port | `5000` |
+  </Accordion>
+
+  <Accordion title="Sybase SQL Anywhere (ASA)">
+    **Class:** `SybaseASADatabase` · **Short name:** `asany`
+
+    | Field | Value |
+    |---|---|
+    | iAnywhere URL pattern | `jdbc:ianywhere://<host>:<port>/<db>` |
+    | SQL Anywhere URL pattern | `jdbc:sqlanywhere://<host>:<port>/<db>` |
+    | Sybase URL pattern | `jdbc:sybase://<host>:<port>/<db>` |
+  </Accordion>
+
+  <Accordion title="Informix">
+    **Class:** `InformixDatabase` · **Short name:** `informix`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:informix-sqli://<host>:<port>/<db>:informixserver=<server>` |
+    | Default port | `1526` |
+    | Default driver | `com.informix.jdbc.IfxDriver` |
+  </Accordion>
+
+  <Accordion title="CockroachDB">
+    **Class:** `CockroachDatabase` · **Short name:** `cockroachdb`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:postgresql://<host>:<port>/<database>` |
+    | Default port | `26257` |
+    | Default driver | `org.postgresql.Driver` |
+
+    **Notes:** CockroachDB uses the PostgreSQL wire protocol, so the standard `jdbc:postgresql:` URL prefix and PostgreSQL JDBC driver are used. Liquibase selects `CockroachDatabase` over `PostgresDatabase` based on the database product name string returned by the server.
+  </Accordion>
+
+  <Accordion title="EnterpriseDB (EDB Postgres Advanced Server)">
+    **Class:** `EnterpriseDBDatabase` · **Short name:** `edb`
+
+    | Field | Value |
+    |---|---|
+    | EDB URL pattern | `jdbc:edb://<host>:<port>/<database>` |
+    | PostgreSQL URL pattern | `jdbc:postgresql://<host>:<port>/<database>` |
+    | Default port | `5444` |
+    | Default driver | `com.edb.Driver` |
+
+    **Notes:** EDB Postgres Advanced Server is compatible with PostgreSQL. The EDB-specific JDBC URL prefix (`jdbc:edb:`) ensures `EnterpriseDBDatabase` is selected with higher priority than `PostgresDatabase`.
+  </Accordion>
+
+  <Accordion title="Ingres">
+    **Class:** `Ingres9Database` · **Short name:** `ingres`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:ingres://<host>:<port>/<database>` |
+    | Default port | `21071` |
+    | Default driver | `com.ingres.jdbc.IngresDriver` |
+  </Accordion>
+
+</AccordionGroup>
+
+---
+
+## Extension-provided databases
+
+<AccordionGroup>
+
+  <Accordion title="Snowflake">
+    **Class:** `SnowflakeDatabase` (in `liquibase-snowflake`) · **Short name:** `snowflake`
+
+    | Field | Value |
+    |---|---|
+    | JDBC URL pattern | `jdbc:snowflake://<account>.snowflakecomputing.com/?db=<database>&schema=<schema>` |
+    | Default driver | `net.snowflake.client.jdbc.SnowflakeDriver` |
+
+    **Notes:** The Snowflake extension is bundled with the Liquibase distribution as a first-party extension (`liquibase-snowflake.jar`). It provides custom SQL generators, snapshot generators, and data type mappings for Snowflake-specific features including `VARIANT`, `ARRAY`, and `OBJECT` data types. Unquoted identifiers are stored in uppercase on Snowflake.
+
+    See [Extensions and plugins](/configuration/extensions) for instructions on adding the JAR if it is not already present.
+  </Accordion>
+
+</AccordionGroup>
+
+---
+
+## Checking database support at runtime
+
+Use the `liquibase validate` command to confirm that Liquibase can connect to and understand your database before running migrations:
+
+```bash
+liquibase \
+  --url="jdbc:postgresql://localhost:5432/mydb" \
+  --username=user \
+  --password=secret \
+  validate
+```

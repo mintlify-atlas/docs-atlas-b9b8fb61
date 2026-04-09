@@ -1,80 +1,267 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Apply your first database migration using Liquibase's built-in H2 example in under five minutes."
 ---
 
-## Get started in three steps
+This guide walks you through the fastest path to a working Liquibase migration. You will use the built-in H2 in-memory database that ships with the Liquibase CLI — no external database required.
 
-Get your documentation site running locally and make your first customization.
+<Info>
+  To follow this guide you need Liquibase installed and available on your `PATH`. See [Installation](/installation) if you haven't set it up yet.
+</Info>
 
-### Step 1: Set up your local environment
+## Run the H2 example
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
+  <Step title="Copy the examples directory">
+    The Liquibase CLI ships with an `examples` directory that contains sample changelogs and a pre-configured `liquibase.properties` file pointing at the bundled H2 database.
 
-### Step 2: Deploy your changes
+    Copy the `examples` directory to a working location and navigate into the `xml` subdirectory:
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```bash
+    cp -r $LIQUIBASE_HOME/examples ~/liquibase-demo
+    cd ~/liquibase-demo/xml
+    ```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    The `xml` directory contains a `liquibase.properties` file and an `example-changelog.xml` changelog with a set of sample changesets ready to run.
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Start the H2 database">
+    Liquibase includes a lightweight H2 database server for local experimentation. Start it with the `init start-h2` command:
 
-### Step 3: Go live
+    ```bash
+    liquibase init start-h2
+    ```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    This starts an H2 TCP server and opens the H2 console in your browser at `http://localhost:8082`. Leave this terminal window open — the H2 server must stay running while you execute the next steps.
+
+    <Tip>
+      Open a second terminal window for the remaining commands so you can keep the H2 server running in the background.
+    </Tip>
+  </Step>
+
+  <Step title="Apply the changelog with liquibase update">
+    From the `examples/xml` directory, run:
+
+    ```bash
+    liquibase update
+    ```
+
+    Liquibase reads the `liquibase.properties` file in the current directory, connects to the H2 instance, and applies all changesets in `example-changelog.xml` that have not yet run.
+
+    You will see output similar to the following:
+
+    ```
+    Running Changeset: example-changelog.xml::1::your.name
+    Running Changeset: example-changelog.xml::2::your.name
+    Running Changeset: example-changelog.xml::3::your.name
+
+    Liquibase command 'update' was executed successfully.
+    ```
+
+    <Note>
+      On the first run, Liquibase automatically creates the `DATABASECHANGELOG` and `DATABASECHANGELOGLOCK` tracking tables in your database before applying any changesets. You will see these tables appear in the H2 console alongside the tables created by your changelog.
+    </Note>
+  </Step>
+
+  <Step title="Review what ran with liquibase history">
+    After the update completes, inspect the execution history:
+
+    ```bash
+    liquibase history
+    ```
+
+    This prints a table of every changeset that has been applied to the database, along with the author, filename, and execution date:
+
+    ```
+    +---------------+-----+------------------------------+-----+-----+
+    | Deployment ID | ... | Filepath                     | ... | ... |
+    +---------------+-----+------------------------------+-----+-----+
+    | 1234567890    | ... | example-changelog.xml        | ... | ... |
+    +---------------+-----+------------------------------+-----+-----+
+    ```
+
+    The same information is stored in the `DATABASECHANGELOG` table, which you can query directly in the H2 console.
+  </Step>
+
+  <Step title="Run liquibase update a second time">
+    Run `liquibase update` again:
+
+    ```bash
+    liquibase update
+    ```
+
+    This time, no changesets are applied:
+
+    ```
+    Liquibase command 'update' was executed successfully.
+    ```
+
+    Liquibase compared the changesets in the changelog against the `DATABASECHANGELOG` table and found that all of them have already run. This idempotent behavior is what makes it safe to run `liquibase update` on every deployment — it only applies what is new.
+  </Step>
+</Steps>
+
+## The example changelog
+
+The `example-changelog.xml` file in the examples directory looks like this:
+
+```xml examples/xml/example-changelog.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="1" author="your.name">
+        <createTable tableName="person">
+            <column name="id" type="int" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="name" type="varchar(50)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="address1" type="varchar(50)"/>
+            <column name="address2" type="varchar(50)"/>
+            <column name="city" type="varchar(30)"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="2" author="your.name">
+        <createTable tableName="company">
+            <column name="id" type="int" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="name" type="varchar(50)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="address1" type="varchar(50)"/>
+            <column name="address2" type="varchar(50)"/>
+            <column name="city" type="varchar(30)"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="3" author="your.name">
+        <addColumn tableName="person">
+            <column name="country" type="varchar(2)"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>
+```
+
+Each `<changeSet>` is identified by its `id` and `author`. Liquibase records both in the `DATABASECHANGELOG` table when the changeset runs. The combination of `id`, `author`, and `filename` must be unique across the entire changelog.
+
+## Write your own changelog
+
+To start tracking your own database, create a `changelog.xml` file in your project and add changesets for your schema:
+
+<CodeGroup>
+
+```xml XML
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="1" author="alice">
+        <createTable tableName="orders">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="customer_id" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="datetime">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>
+```
+
+```yaml YAML
+databaseChangeLog:
+  - changeSet:
+      id: 1
+      author: alice
+      changes:
+        - createTable:
+            tableName: orders
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: customer_id
+                  type: bigint
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: datetime
+                  constraints:
+                    nullable: false
+```
+
+```sql SQL
+--liquibase formatted sql
+
+--changeset alice:1
+CREATE TABLE orders (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY NOT NULL,
+    customer_id BIGINT NOT NULL,
+    created_at DATETIME NOT NULL
+);
+```
+
+</CodeGroup>
+
+Then run `liquibase update` with your database connection parameters:
+
+```bash
+liquibase \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=myuser \
+  --password=mypassword \
+  update
+```
+
+Or put connection details in a `liquibase.properties` file in the same directory:
+
+```properties liquibase.properties
+changeLogFile=changelog.xml
+url=jdbc:postgresql://localhost:5432/mydb
+username=myuser
+password=mypassword
+```
+
+Then run:
+
+```bash
+liquibase update
+```
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Installation" icon="download" href="/installation">
+    Install Liquibase via the CLI installer, Maven, Gradle, Docker, or as a Java library.
+  </Card>
+  <Card title="Changelogs" icon="scroll" href="/concepts/changelog">
+    Learn the full changelog syntax: includes, preconditions, and all supported formats.
+  </Card>
+  <Card title="Update command" icon="terminal" href="/commands/update">
+    Full reference for `liquibase update` — options, output, and common patterns.
+  </Card>
+  <Card title="Rollback" icon="rotate-left" href="/commands/rollback">
+    Roll back changesets by count, tag, or date with auto-generated or custom rollback SQL.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

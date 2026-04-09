@@ -1,0 +1,111 @@
+---
+title: "Change types overview"
+description: "An introduction to Liquibase change types — the building blocks of every changelog. Learn how they work and which category fits your use case."
+---
+
+A **change type** is a single, self-describing database operation inside a changeset. Liquibase ships with over 40 built-in change types covering DDL, DML, and utility operations. You can also write your own.
+
+## How change types work
+
+Every changeset contains one or more change types. When you run `liquibase update`, Liquibase:
+
+1. Reads your changelog and identifies changesets that have not yet been applied.
+2. Executes each pending changeset in order, generating and running the SQL for each change type it contains.
+3. Records each applied changeset in the `DATABASECHANGELOG` tracking table along with its checksum.
+
+If a changeset has already been applied, Liquibase skips it. If the checksum of a previously applied changeset no longer matches, Liquibase throws an error to protect you from silent drift.
+
+### Rollback support
+
+Most structural change types (DDL) generate rollback SQL automatically. Data change types (DML) do not generate rollback SQL by default — you should provide explicit rollback logic in those changesets.
+
+### Format support
+
+Change types work in XML, YAML, JSON, and SQL changelog formats. All examples on these pages use XML, which is the most expressive format and supports the full set of attributes.
+
+## Categories
+
+<CardGroup cols={3}>
+  <Card
+    title="Structural changes (DDL)"
+    icon="table"
+    href="/changes/structural"
+  >
+    Create, alter, and drop tables, columns, indexes, constraints, sequences,
+    views, and procedures.
+  </Card>
+  <Card
+    title="Data changes (DML)"
+    icon="database"
+    href="/changes/data"
+  >
+    Insert, update, delete, and load data — including bulk CSV imports and raw
+    SQL execution.
+  </Card>
+  <Card
+    title="Custom change types"
+    icon="code"
+    href="/changes/custom"
+  >
+    Implement your own change logic in Java using `CustomSqlChange` or
+    `CustomTaskChange`.
+  </Card>
+</CardGroup>
+
+## Quick reference
+
+The table below lists the most commonly used built-in change types and the category each belongs to.
+
+| Change type | Category | Description |
+|---|---|---|
+| `createTable` | Structural | Create a new table with columns and constraints |
+| `dropTable` | Structural | Drop an existing table |
+| `addColumn` | Structural | Add one or more columns to an existing table |
+| `dropColumn` | Structural | Remove a column from a table |
+| `modifyDataType` | Structural | Change the data type of an existing column |
+| `renameTable` | Structural | Rename a table |
+| `renameColumn` | Structural | Rename a column |
+| `addPrimaryKey` | Structural | Add a primary key constraint |
+| `addForeignKeyConstraint` | Structural | Add a foreign key constraint |
+| `addUniqueConstraint` | Structural | Add a unique constraint |
+| `addNotNullConstraint` | Structural | Add a NOT NULL constraint |
+| `createIndex` | Structural | Create an index on one or more columns |
+| `createSequence` | Structural | Create a database sequence |
+| `createView` | Structural | Create or replace a view |
+| `createProcedure` | Structural | Create a stored procedure |
+| `insert` | Data | Insert a single row |
+| `update` | Data | Update rows matching a WHERE clause |
+| `delete` | Data | Delete rows matching a WHERE clause |
+| `loadData` | Data | Bulk-insert rows from a CSV file |
+| `loadUpdateData` | Data | Insert or update rows from a CSV file |
+| `sql` | Data | Execute raw inline SQL |
+| `sqlFile` | Data | Execute SQL stored in an external file |
+| `executeCommand` | Data | Run a shell command |
+| `customChange` | Custom | Delegate to a Java class implementing `CustomChange` |
+
+## Anatomy of a changeset with a change type
+
+```xml
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="1" author="alice">
+        <!-- change type goes here -->
+        <createTable tableName="customer">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="email" type="VARCHAR(255)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP"/>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>
+```
+
+Each change type maps to a Java class annotated with `@DatabaseChange`. Liquibase discovers built-in and extension change types from the classpath at runtime, so adding an extension JAR is all that is required to make new change types available.

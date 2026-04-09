@@ -1,0 +1,212 @@
+---
+title: "Contexts and labels"
+description: "Contexts and labels let you control which changesets Liquibase runs. Contexts filter by environment; labels filter by arbitrary tags using boolean expressions."
+---
+
+Liquibase provides two independent mechanisms for selectively running changesets: **contexts** and **labels**. Both let you tag changesets and then activate only the matching ones at runtime — but they differ in how expressions are evaluated.
+
+| | Contexts | Labels |
+|---|---|---|
+| **Defined on** | Changeset `context` attribute | Changeset `labels` attribute |
+| **Activated via** | `--contexts` flag / `contexts` property | `--label-filter` flag / `labelFilter` property |
+| **Matching logic** | OR — any listed context matches | Expression — supports `AND`, `OR`, `!` |
+| **No runtime value** | Changeset runs unconditionally | Changeset runs unconditionally |
+| **Empty changeset attribute** | Changeset runs in all contexts | Changeset runs regardless of labels |
+
+## Contexts
+
+A **context** is a string tag on a changeset that represents the environment or scenario in which it should run (for example `dev`, `test`, `prod`, `ci`).
+
+### Assigning contexts to changesets
+
+```xml
+<!-- Runs only in dev and test environments -->
+<changeSet id="seed-sample-data" author="alice" context="dev,test">
+    <insert tableName="users">
+        <column name="id"    valueNumeric="1"/>
+        <column name="email" value="admin@example.com"/>
+    </insert>
+</changeSet>
+
+<!-- Runs in all environments (no context attribute) -->
+<changeSet id="create-users-table" author="alice">
+    <createTable tableName="users">
+        <column name="id"    type="BIGINT"><constraints primaryKey="true"/></column>
+        <column name="email" type="VARCHAR(255)"/>
+    </createTable>
+</changeSet>
+
+<!-- Runs only in prod -->
+<changeSet id="create-prod-index" author="bob" context="prod">
+    <createIndex indexName="idx_users_email" tableName="users">
+        <column name="email"/>
+    </createIndex>
+</changeSet>
+```
+
+<Info>
+A changeset with no `context` attribute always runs, regardless of what `--contexts` value you pass at runtime. To explicitly prevent a changeset from running, you must give it a context that will never be activated.
+</Info>
+
+### Activating contexts at runtime
+
+Pass one or more contexts using the `--contexts` flag. When you supply a runtime context value, only changesets that match are applied.
+
+```bash
+# Apply only changesets tagged "dev" or with no context
+liquibase update --contexts=dev
+
+# Apply changesets tagged "dev" or "test" (or with no context)
+liquibase update --contexts="dev,test"
+
+# Generate SQL for the prod context
+liquibase updateSQL --contexts=prod
+```
+
+You can also set the default context in `liquibase.properties`:
+
+```properties
+liquibase.contexts=dev
+```
+
+### Context matching rules
+
+- A comma-separated list in `--contexts` is treated as **OR**: `--contexts="dev,test"` activates a changeset if it is tagged `dev` **or** `test`.
+- A changeset tagged `context="dev,test"` runs if the runtime context includes `dev` **or** `test`.
+- Contexts are **case-insensitive**: `DEV` matches `dev`.
+- A changeset with **no context** runs in every context, including when no `--contexts` flag is given.
+- If no `--contexts` is passed at runtime, all changesets run (regardless of their context attributes).
+
+<Warning>
+Contexts do **not** support negation (`!`) or boolean operators at the changeset attribute level. If you need expression-based filtering, use [labels](#labels) instead.
+</Warning>
+
+### Required contexts
+
+Prefix a runtime context value with `@` to mark it as **required**. A changeset only runs if it explicitly declares that required context:
+
+```bash
+# @prod is required: only changesets with context="prod" (or "prod,...") run
+liquibase update --contexts="@prod"
+```
+
+This is the inverse of the normal behaviour — instead of "run if untagged or tagged with this value", required contexts mean "run only if explicitly tagged with this value".
+
+## Labels
+
+A **label** is an arbitrary tag on a changeset. Unlike contexts, labels are evaluated using a **boolean expression** you supply at runtime, giving you fine-grained control without modifying changeset files.
+
+### Assigning labels to changesets
+
+```xml
+<!-- Tagged with multiple labels -->
+<changeSet id="add-audit-columns" author="carol" labels="audit,compliance,v2">
+    <addColumn tableName="orders">
+        <column name="created_by" type="VARCHAR(100)"/>
+        <column name="updated_by" type="VARCHAR(100)"/>
+    </addColumn>
+</changeSet>
+
+<!-- Tagged with a single label -->
+<changeSet id="schema-v3-migration" author="bob" labels="v3">
+    <renameTable oldTableName="legacy_orders" newTableName="orders"/>
+</changeSet>
+
+<!-- No labels: always runs -->
+<changeSet id="baseline-schema" author="alice">
+    <createTable tableName="products">
+        <column name="id"   type="BIGINT"><constraints primaryKey="true"/></column>
+        <column name="name" type="VARCHAR(200)"/>
+    </createTable>
+</changeSet>
+```
+
+### Activating labels at runtime
+
+Use `--label-filter` to pass a label expression. The expression is evaluated against each changeset's labels.
+
+```bash
+# Run changesets tagged "audit"
+liquibase update --label-filter=audit
+
+# Run changesets tagged "audit" OR "compliance"
+liquibase update --label-filter="audit or compliance"
+
+# Run changesets tagged "v2" AND "audit"
+liquibase update --label-filter="v2 and audit"
+
+# Run changesets NOT tagged "prod"
+liquibase update --label-filter="!prod"
+
+# Complex expression: v3 or (v2 and audit)
+liquibase update --label-filter="v3 or (v2 and audit)"
+```
+
+You can also set the default in `liquibase.properties`:
+
+```properties
+liquibase.labelFilter=audit,compliance
+```
+
+### Label expression syntax
+
+| Operator | Symbol | Example | Meaning |
+|---|---|---|---|
+| OR | `or` or `,` | `audit,compliance` | Tagged with `audit` or `compliance` |
+| AND | `and` or `&&` | `v2 and audit` | Tagged with both `v2` and `audit` |
+| NOT | `!` | `!prod` | Not tagged with `prod` |
+| Grouping | `( )` | `v3 or (v2 and audit)` | Explicit precedence |
+
+<Note>
+Label names are **case-insensitive**: `Audit` matches `audit`.
+</Note>
+
+### Label matching rules
+
+- A changeset with **no labels** attribute always runs, including when `--label-filter` is set.
+- If no `--label-filter` is supplied at runtime, all changesets run.
+- A changeset's labels are evaluated as a disjunction (OR): `labels="audit,compliance"` means the changeset matches if the runtime expression selects `audit` **or** `compliance`.
+- The runtime `--label-filter` expression is the one that supports `AND`, `OR`, and `!` — not the changeset attribute.
+
+## Combining contexts and labels
+
+Contexts and labels are independent filters. Both must match for a changeset to run. Use contexts to separate environments and labels to track logical groupings like feature sets, compliance requirements, or release versions.
+
+```xml
+<!-- Runs only in dev/test AND is tagged as test-data -->
+<changeSet id="seed-dev-users"
+           author="alice"
+           context="dev,test"
+           labels="test-data,seed">
+    <insert tableName="users">
+        <column name="email" value="dev@example.com"/>
+    </insert>
+</changeSet>
+```
+
+```bash
+# Both conditions must be satisfied
+liquibase update --contexts=dev --label-filter=seed
+```
+
+## Applying contexts and labels to included changelogs
+
+You can propagate context and label filters to all changesets in an included file using the `include` or `includeAll` tags:
+
+```xml
+<databaseChangeLog ...>
+
+    <!-- All changesets in this file inherit context="prod" -->
+    <include file="db/changelog/prod-only.xml" context="prod"/>
+
+    <!-- All changesets in this directory inherit the label filter -->
+    <includeAll path="db/changelog/compliance/"
+                relativeToChangelogFile="true"
+                labels="compliance"/>
+
+</databaseChangeLog>
+```
+
+<Tip>
+Assigning contexts or labels at the `include` / `includeAll` level is additive — changesets that already have their own context or label restrictions remain further filtered by the inherited value.
+</Tip>

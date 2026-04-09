@@ -1,0 +1,212 @@
+---
+title: "CI/CD Integration"
+description: "Run Liquibase migrations in GitHub Actions, GitLab CI, Jenkins, and other pipelines using the official Docker image or GitHub Action."
+---
+
+Liquibase integrates with any CI/CD platform that can run shell commands or Docker containers. The recommended pattern is to store your changelog files in version control alongside your application code, and run `liquibase update` as a pipeline step before deploying.
+
+<Warning>
+  Never run `liquibase drop-all` or set `--drop-first=true` in a pipeline that targets a production database. Always confirm that environment-specific credentials point to the correct (non-production) target before executing destructive operations.
+</Warning>
+
+## Best practices
+
+- Store database credentials as **encrypted secrets** in your CI/CD platform, not as plain text in pipeline configuration files.
+- Keep your changelog files in the same repository as your application code so that schema changes are versioned together with application changes.
+- Use Liquibase **contexts** or **labels** to control which changesets run in each environment (e.g. `--contexts=staging`).
+- Run `liquibase validate` before `liquibase update` in pipelines to catch changelog errors early.
+- Tag your database after successful deployments (`liquibase tag`) so you can roll back to a known-good state.
+
+## GitHub Actions
+
+### Using the official GitHub Action
+
+```yaml .github/workflows/migrate.yml
+name: Database migration
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Liquibase update
+        uses: liquibase/liquibase-github-action@v7
+        with:
+          operation: update
+          changelog-file: db/changelog/db.changelog-master.xml
+          url: ${{ secrets.DB_URL }}
+          username: ${{ secrets.DB_USERNAME }}
+          password: ${{ secrets.DB_PASSWORD }}
+```
+
+### Using the Docker image
+
+```yaml .github/workflows/migrate.yml
+name: Database migration
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Liquibase update
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/db:/liquibase/changelog" \
+            -e LIQUIBASE_URL="${{ secrets.DB_URL }}" \
+            -e LIQUIBASE_USERNAME="${{ secrets.DB_USERNAME }}" \
+            -e LIQUIBASE_PASSWORD="${{ secrets.DB_PASSWORD }}" \
+            liquibase/liquibase:latest \
+            --changelog-file=changelog/db.changelog-master.xml \
+            update
+```
+
+<Note>
+  Store `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` as [GitHub Actions encrypted secrets](https://docs.github.com/en/actions/security-guides/encrypted-secrets) in your repository settings under **Settings > Secrets and variables > Actions**.
+</Note>
+
+## GitLab CI
+
+```yaml .gitlab-ci.yml
+stages:
+  - migrate
+  - deploy
+
+variables:
+  CHANGELOG_FILE: db/changelog/db.changelog-master.xml
+
+migrate:
+  stage: migrate
+  image: liquibase/liquibase:latest
+  script:
+    - liquibase
+        --url="$DB_URL"
+        --username="$DB_USERNAME"
+        --password="$DB_PASSWORD"
+        --changelog-file="$CHANGELOG_FILE"
+        update
+  only:
+    - main
+```
+
+Define `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` as [CI/CD variables](https://docs.gitlab.com/ee/ci/variables/) in your GitLab project under **Settings > CI/CD > Variables**, and mark them as **Masked** to prevent them from appearing in job logs.
+
+## Jenkins
+
+```groovy Jenkinsfile
+pipeline {
+    agent any
+
+    environment {
+        DB_CREDS = credentials('db-credentials-id')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Database migration') {
+            steps {
+                sh """
+                    docker run --rm \\
+                      -v "\${WORKSPACE}/db:/liquibase/changelog" \\
+                      -e LIQUIBASE_URL="\${DB_URL}" \\
+                      -e LIQUIBASE_USERNAME="\${DB_CREDS_USR}" \\
+                      -e LIQUIBASE_PASSWORD="\${DB_CREDS_PSW}" \\
+                      liquibase/liquibase:latest \\
+                      --changelog-file=changelog/db.changelog-master.xml \\
+                      update
+                """
+            }
+        }
+
+        stage('Deploy application') {
+            steps {
+                // your deployment steps here
+                echo 'Deploying application...'
+            }
+        }
+    }
+}
+```
+
+Store database credentials as a **Username with password** credential in Jenkins Credentials Manager. The `credentials()` binding makes the username available as `DB_CREDS_USR` and the password as `DB_CREDS_PSW`.
+
+## Docker (general)
+
+The official `liquibase/liquibase` image is the simplest way to run Liquibase in any environment that supports Docker.
+
+```bash
+# Mount a local changelog directory and run update
+docker run --rm \
+  -v "$(pwd)/db:/liquibase/changelog" \
+  -e LIQUIBASE_URL="jdbc:postgresql://db-host:5432/mydb" \
+  -e LIQUIBASE_USERNAME="dbuser" \
+  -e LIQUIBASE_PASSWORD="dbpassword" \
+  liquibase/liquibase:latest \
+  --changelog-file=changelog/db.changelog-master.xml \
+  update
+```
+
+### Using a `liquibase.properties` file with Docker
+
+```bash
+docker run --rm \
+  -v "$(pwd)/db:/liquibase/changelog" \
+  -v "$(pwd)/liquibase.properties:/liquibase/liquibase.properties" \
+  liquibase/liquibase:latest \
+  --defaults-file=/liquibase/liquibase.properties \
+  update
+```
+
+### Pinning the image version
+
+In production pipelines, pin the image to a specific version tag rather than `latest` to ensure reproducible builds:
+
+```bash
+docker pull liquibase/liquibase:5.0.2
+```
+
+## Environment-specific contexts
+
+Use Liquibase contexts to run different changesets per environment without duplicating your changelog:
+
+```yaml .github/workflows/migrate.yml (with contexts)
+- name: Run Liquibase update (staging)
+  uses: liquibase/liquibase-github-action@v7
+  with:
+    operation: update
+    changelog-file: db/changelog/db.changelog-master.xml
+    url: ${{ secrets.STAGING_DB_URL }}
+    username: ${{ secrets.STAGING_DB_USERNAME }}
+    password: ${{ secrets.STAGING_DB_PASSWORD }}
+    extra-args: --contexts=staging
+```
+
+In your changelog, mark changesets with the matching context:
+
+```xml db.changelog-master.xml
+<changeSet id="seed-test-data" author="dev" context="staging,test">
+    <insert tableName="config">
+        <column name="key" value="feature_flag"/>
+        <column name="value" value="true"/>
+    </insert>
+</changeSet>
+```

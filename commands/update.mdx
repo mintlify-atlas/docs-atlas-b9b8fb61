@@ -1,0 +1,264 @@
+---
+title: "Update commands"
+description: "Deploy pending changesets from your changelog to the target database. Covers update, updateCount, updateToTag, updateSql, updateCountSql, updateToTagSql, and updateTestingRollback."
+---
+
+Update commands deploy changesets from your changelog file to the target database. Liquibase tracks which changesets have already run in the `DATABASECHANGELOG` table, so only undeployed changesets are applied.
+
+## Common parameters
+
+All update commands accept the following parameters unless noted otherwise.
+
+<ParamField path="--changelog-file" type="string" required>
+  Path to the root changelog file. Supports XML, YAML, JSON, and SQL formats.
+</ParamField>
+
+<ParamField path="--url" type="string" required>
+  JDBC connection URL for the target database. Example: `jdbc:postgresql://localhost:5432/mydb`
+</ParamField>
+
+<ParamField path="--username" type="string">
+  Database username.
+</ParamField>
+
+<ParamField path="--password" type="string">
+  Database password.
+</ParamField>
+
+<ParamField path="--contexts" type="string">
+  Comma-separated list of context expressions to filter which changesets run. Only changesets matching the expression are deployed. Example: `prod,!test`
+</ParamField>
+
+<ParamField path="--labels" type="string">
+  Label expression to filter changesets. Example: `release-1.0`
+</ParamField>
+
+---
+
+## update
+
+Deploys all changesets in the changelog that have not yet been applied to the target database.
+
+**Command name (source):** `UpdateCommandStep.COMMAND_NAME = {"update"}`  
+**Legacy alias:** `migrate`
+
+```bash
+liquibase update \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+**With context and label filters:**
+
+```bash
+liquibase update \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --contexts=prod \
+  --labels=release-2.0
+```
+
+**Sample output:**
+
+```text
+Running Changeset: changelog.xml::1::alice
+Running Changeset: changelog.xml::2::alice
+Running Changeset: changelog.xml::3::bob
+
+Update command completed successfully.
+Liquibase: Update has been successful. Rows affected: 3
+```
+
+If the database is already up to date:
+
+```text
+Database is up to date, no changesets to execute
+```
+
+---
+
+## updateCount
+
+Deploys exactly `N` changesets from the changelog, in order, that have not yet been applied.
+
+**Command name (source):** `UpdateCountCommandStep.COMMAND_NAME = {"updateCount"}`
+
+<ParamField path="--count" type="integer" required>
+  The number of undeployed changesets to apply.
+</ParamField>
+
+```bash
+liquibase updateCount \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --count=5
+```
+
+**Sample output:**
+
+```text
+Running Changeset: changelog.xml::10::alice
+Running Changeset: changelog.xml::11::alice
+...
+Update Count Successful
+```
+
+---
+
+## updateToTag
+
+Deploys all changesets from the changelog up to and including the changeset marked with the specified tag.
+
+**Command name (source):** `UpdateToTagCommandStep.COMMAND_NAME = {"updateToTag"}`
+
+<ParamField path="--tag" type="string" required>
+  The tag name to deploy up to. Liquibase looks for a `<tagDatabase>` change in the changelog with this tag value.
+</ParamField>
+
+```bash
+liquibase updateToTag \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --tag=v2.0.0
+```
+
+<Warning>
+  If the specified tag is not found in the changelog and `--strict` mode is not enabled, Liquibase logs a warning and deploys all remaining changesets. Enable `--strict=true` to treat a missing tag as an error.
+</Warning>
+
+---
+
+## updateSql
+
+Generates the SQL that `update` would execute, without applying it to the database. Useful for review and dry runs.
+
+**Command name (source):** `UpdateSqlCommandStep.COMMAND_NAME = {"updateSql"}`  
+**Legacy alias:** `migrateSql`
+
+<ParamField path="--output-default-schema" type="boolean" default="true">
+  When `true`, fully qualifies object names in the default schema. Set to `false` to omit the schema prefix for objects in the default schema.
+</ParamField>
+
+<ParamField path="--output-default-catalog" type="boolean" default="true">
+  When `true`, fully qualifies object names in the default catalog.
+</ParamField>
+
+```bash
+liquibase updateSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --output-file=update.sql
+```
+
+**Sample output (stdout or file):**
+
+```sql
+-- *********************************************************************
+-- Update Database Script
+-- *********************************************************************
+-- Change Log: changelog.xml
+-- Ran at: 4/9/26 10:00 AM
+-- Against: dbuser@jdbc:postgresql://localhost:5432/mydb
+-- Liquibase version: 4.x.x
+-- *********************************************************************
+
+-- Changeset changelog.xml::3::bob
+CREATE TABLE orders (
+    id BIGINT PRIMARY KEY,
+    status VARCHAR(50) NOT NULL
+);
+
+INSERT INTO databasechangelog (ID, AUTHOR, ...) VALUES ('3', 'bob', ...);
+```
+
+---
+
+## updateCountSql
+
+Generates the SQL that `updateCount` would execute for `N` changesets, without applying changes.
+
+**Command name (source):** `UpdateCountSqlCommandStep.COMMAND_NAME = {"updateCountSql"}`
+
+<ParamField path="--count" type="integer" required>
+  The number of changesets to generate SQL for.
+</ParamField>
+
+```bash
+liquibase updateCountSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --count=3 \
+  --output-file=update-count.sql
+```
+
+---
+
+## updateToTagSql
+
+Generates the SQL that `updateToTag` would execute, without applying changes.
+
+**Command name (source):** `UpdateToTagSqlCommandStep.COMMAND_NAME = {"updateToTagSql"}`
+
+<ParamField path="--tag" type="string" required>
+  The tag to generate SQL up to.
+</ParamField>
+
+```bash
+liquibase updateToTagSql \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret \
+  --tag=v2.0.0 \
+  --output-file=update-to-tag.sql
+```
+
+---
+
+## updateTestingRollback
+
+Runs a full update, rolls back all newly applied changesets, then runs the update again. This validates that all changesets have correct rollback definitions before deploying to production.
+
+**Command name (source):** `UpdateTestingRollbackCommandStep.COMMAND_NAME = {"updateTestingRollback"}`
+
+<ParamField path="--tag" type="string">
+  Optional tag to limit the update to a specific tag, as with `updateToTag`.
+</ParamField>
+
+```bash
+liquibase updateTestingRollback \
+  --changelog-file=changelog.xml \
+  --url=jdbc:postgresql://localhost:5432/mydb \
+  --username=dbuser \
+  --password=secret
+```
+
+The command performs three phases in sequence:
+
+<Steps>
+  <Step title="Initial update">
+    Deploys all pending changesets.
+  </Step>
+  <Step title="Rollback">
+    Rolls back all changesets that were just deployed.
+  </Step>
+  <Step title="Final update">
+    Deploys all changesets again to leave the database in the updated state.
+  </Step>
+</Steps>
+
+<Warning>
+  If any changeset lacks a rollback definition (and the change type does not auto-generate one), this command will fail during the rollback phase. Run `futureRollbackSql` first to check which changesets need explicit `<rollback>` blocks.
+</Warning>
